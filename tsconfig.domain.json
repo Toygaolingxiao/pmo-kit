@@ -8,5 +8,5 @@
     "rewriteRelativeImportExtensions": true,
     "skipLibCheck": true
   },
-  "include": ["src/domain/project-plan.ts", "src/domain/project-control.ts", "src/domain/traceable-control.ts", "src/domain/baseline-protection.ts", "src/domain/meeting-recurrence.ts"]
+  "include": ["src/domain/project-plan.ts", "src/domain/project-control.ts", "src/domain/traceable-control.ts", "src/domain/baseline-protection.ts", "src/domain/meeting-recurrence.ts", "src/domain/prepared-plan-json.ts", "src/domain/report-snapshot.ts"]
 }

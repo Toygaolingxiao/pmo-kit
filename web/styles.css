@@ -2229,6 +2229,29 @@ main:has([data-panel="wbs"].active) .project-strip {
   gap: 4px;
 }
 
+.weekly-note {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.weekly-snapshots {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.weekly-snapshots li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
 .weekly-preview {
   max-height: 60vh;
   overflow: auto;

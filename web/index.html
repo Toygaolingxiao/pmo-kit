@@ -396,7 +396,9 @@
         </div>
         <p id="weeklyError" role="alert"></p>
         <pre id="weeklyPreview" class="weekly-preview"></pre>
-        <div class="dialog-actions"><button type="button" class="button button-quiet" data-close-dialog="weeklyDialog">閉じる</button><button type="button" class="button button-dark" id="downloadWeeklyButton">Markdown を保存</button></div>
+        <p class="weekly-note">表示中の本文だけをこのブラウザへ追加保存します。同じ ID は上書きせず、計画を変えても保存時の原文を返します。再計算は新しいスナップショットです。SHA-256 は破損の検出用で、作成者の認証ではありません。</p>
+        <ul id="weeklySnapshots" class="weekly-snapshots"></ul>
+        <div class="dialog-actions"><button type="button" class="button button-quiet" data-close-dialog="weeklyDialog">閉じる</button><button type="button" class="button" id="saveWeeklySnapshotButton">表示中の原文を保存</button><button type="button" class="button button-dark" id="downloadWeeklyButton">Markdown をダウンロード</button></div>
       </form>
     </dialog>
     <input id="excelFile" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden />

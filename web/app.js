@@ -60,6 +60,7 @@ import {
   slipDays,
 } from "./js/schedule.js";
 import { buildWeeklyReport, weeklyReportContext } from "./js/weekly.js";
+import { listWeeklySnapshots, readWeeklySnapshot, saveWeeklySnapshot, weeklyProjectId } from "./weekly-snapshot.js";
 import { exportPlanBuffer, importPlanBuffer } from "./js/excel-io.js";
 import { assertWbsOrder, duplicateWbsTask, insertWbsTask, moveWbsTask, nextSiblingId } from "./js/wbs-operations.js";
 import { timelineGroupLabel, timelineGroups } from "./js/timeline-scale.js";
@@ -1498,6 +1499,8 @@ function decideItem(id) {
   showToast("意思決定を決定済みにしました");
 }
 
+let weeklyDraft = null;
+
 function openWeeklyReport() {
   const context = weeklyReportContext(state.plan);
   $("#weeklyStatusDate").value = context.statusDate;
@@ -1505,27 +1508,93 @@ function openWeeklyReport() {
   $("#weeklyPeriodEnd").value = context.periodEnd;
   updateWeeklyReport();
   $("#weeklyDialog").showModal();
+  refreshWeeklySnapshots();
 }
 
 function updateWeeklyReport() {
   try {
-    const markdown = buildWeeklyReport(state.plan, {
+    const context = weeklyReportContext(state.plan, {
       statusDate: $("#weeklyStatusDate").value,
       periodStart: $("#weeklyPeriodStart").value,
       periodEnd: $("#weeklyPeriodEnd").value,
     });
+    const markdown = buildWeeklyReport(state.plan, context);
+    weeklyDraft = { markdown, context };
     $("#weeklyPreview").textContent = markdown;
     $("#weeklyError").textContent = "";
     $("#downloadWeeklyButton").disabled = false;
+    $("#saveWeeklySnapshotButton").disabled = false;
   } catch (error) {
+    weeklyDraft = null;
     $("#weeklyPreview").textContent = "";
     $("#weeklyError").textContent = error.message;
     $("#downloadWeeklyButton").disabled = true;
+    $("#saveWeeklySnapshotButton").disabled = true;
+  }
+}
+
+function renderWeeklySnapshotList(records) {
+  const list = $("#weeklySnapshots");
+  const projectId = weeklyProjectId(state.plan);
+  const items = [];
+  let broken = 0;
+  for (const record of records) {
+    if (!record.ok) {
+      broken += 1;
+      continue;
+    }
+    if (record.projectId !== projectId) continue;
+    const snapshot = record.snapshot;
+    const label = `${snapshot.statusDate} ${snapshot.period.start}–${snapshot.period.end}`;
+    items.push(`<li><button type="button" class="button button-quiet" data-weekly-snapshot="${escapeHtml(record.id)}">原文を取得</button><span>${escapeHtml(label)}</span></li>`);
+  }
+  if (broken) items.push(`<li>検証できない保存データが ${broken} 件あります。削除や上書きはしません。</li>`);
+  list.innerHTML = items.length ? items.join("") : "<li>このプロジェクトの保存済み週次報告はありません。</li>";
+}
+
+async function refreshWeeklySnapshots() {
+  try {
+    renderWeeklySnapshotList(await listWeeklySnapshots());
+  } catch (error) {
+    $("#weeklySnapshots").innerHTML = `<li>${escapeHtml(error.message)}</li>`;
+  }
+}
+
+async function saveCurrentWeeklySnapshot() {
+  if (!weeklyDraft) return;
+  $("#saveWeeklySnapshotButton").disabled = true;
+  try {
+    const saved = await saveWeeklySnapshot({
+      markdown: weeklyDraft.markdown,
+      context: weeklyDraft.context,
+      plan: state.plan,
+    });
+    $("#weeklyError").textContent = "";
+    await refreshWeeklySnapshots();
+    showToast(`週次報告を保存しました。ID ${saved.id}`);
+  } catch (error) {
+    $("#weeklyError").textContent = error.message;
+  } finally {
+    $("#saveWeeklySnapshotButton").disabled = !weeklyDraft;
+  }
+}
+
+async function downloadStoredWeeklySnapshot(id) {
+  try {
+    const stored = await readWeeklySnapshot(id);
+    const blob = new Blob([stored.bytes], { type: stored.mimeType });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = `${id}.md`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  } catch (error) {
+    $("#weeklyError").textContent = error.message;
   }
 }
 
 function downloadWeeklyReport() {
-  const markdown = $("#weeklyPreview").textContent;
+  const markdown = weeklyDraft?.markdown;
   if (!markdown) return;
   const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
   const link = document.createElement("a");
@@ -2143,6 +2212,11 @@ $("#excelFile").addEventListener("change", (event) => {
   if (file) importExcelPlan(file);
 });
 $("#downloadWeeklyButton").addEventListener("click", downloadWeeklyReport);
+$("#saveWeeklySnapshotButton").addEventListener("click", saveCurrentWeeklySnapshot);
+$("#weeklySnapshots").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-weekly-snapshot]");
+  if (button) downloadStoredWeeklySnapshot(button.dataset.weeklySnapshot);
+});
 
 // コンテキストメニューのアクション接続
 $("#taskContextMenu").addEventListener("click", (event) => {
