@@ -1,49 +1,47 @@
-# project-plan.json 字段约定（v0.2）
+# project-plan.json
 
-正本验证器是 `src/domain/project-plan.ts` 的 `validateProjectPlan`（CLI 与 Excel 进出口共用），Web 侧有同规则的 `web/js/plan-validator.js`。本文与实现不一致时，以验证器为准并请修本文。
+浏览器和命令行读的是同一份结构。入口是 `prepareProjectPlan`：没有 `schemaVersion` 的旧文件先补上可以空着的数组，再校验。校验失败时，错误里带字段路径，例如 `wbs[0].end`。正在打开的计划不会被这份失败的文件替换。
 
-## 顶层
+当前 `schemaVersion` 是 **1**。比 1 新的文件先不要打开，等工具自己升级。
+
+## 根上的字段
 
 | 路径 | 必填 | 说明 |
 | --- | --- | --- |
-| `meta.projectName` | ✓ | 封面标题 |
-| `meta.planStart` / `planEnd` / `dataDate` | ✓ | 真实日历日期 `YYYY-MM-DD`（2026-02-30 这类不存在的日期会被拒） |
-| `meta.overallStatus` | 推荐 | `GREEN` / `AMBER` / `RED`（手填值；与自动判定不一致时成果物会标注冲突） |
-| `meta.*` 其余键 | 任意 | 字符串或字符串数组，渲染时按需取用 |
-| `milestones[]` | ✓ | `{id, name, date, status, exitCriteria}`，id 唯一、date 为真实日期 |
-| `sprints[]` | ✓（可空数组） | `{id, name, start, end, goal}`，end ≥ start |
-| `roles[]` | ✓（可空数组） | `{id, title, person, focus}` |
-| `raci[]` | ✓（可空数组） | 每行含 `activity` 与各 role id 的取值 |
-| `raid[]` | ✓（可空数组） | `{id, type, title, impact, likelihood, owner, response, status}`，字段均为非空字符串 |
-| `tickets[]` | 可选 | 课题（状态机见 `web/js/ticket-fsm.js`）；`wbsId` 非空时必须指向存在的 wbs.id |
+| `schemaVersion` | 写入后有 | 现在是 `1`。旧文件没有这个字段时，打开过程会补上 |
+| `meta.projectName` | ✓ | 项目名称 |
+| `meta.planStart` / `planEnd` / `dataDate` | ✓ | `YYYY-MM-DD`。结束日不能早于开始日 |
+| `meta.projectCode` / `pm` / `baseline` / `overallStatus` |  | `baseline` 是这份计划自己的基线名。`overallStatus` 用 `GREEN` / `AMBER` / `RED` |
+| `calendar` |  | 周末是否当休日、`holidays[]`（`date`，以及 `name`）、`regularMeetings[]` |
+| `milestones[]` | 数组要在 | `id`、`name`、`date`、`status`、`exitCriteria` |
+| `sprints[]` / `roles[]` / `raci[]` | 数组要在 | 可以是空数组 |
 | `wbs[]` | ✓ | 见下 |
-| `org` / `calendar` / `changeLog[]` | 可选 | org 为 sponsor + hats；calendar 为假日与定例会议；changeLog 为 `{version, date, author, note}` |
+| `raid[]` | 数组要在 | `id`、`type`、`title`、`impact`、`likelihood`、`owner`、`response`、`status`，以及可选的 `dueDate`、`wbsId` |
+| `decisions[]` | 可缺，迁移时补成 `[]` | 论点、选项、建议、决定者、期限、`wbsId`、`status`（`open` / `decided`） |
+| `baselines[]` | 可缺，迁移时补成 `[]` | 冻结时的开始日和结束日。不覆盖当前日程 |
+| `tickets[]` | 可缺，迁移时补成 `[]` | 课题。状态是 `todo` / `in_progress` / `resolved` / `closed` / `cancelled` |
+| `masters` |  | `people[]` 是名字和所属。`statuses[]` 是 id、显示名、颜色、含义 |
+| `changeLog[]` | 可缺，迁移时补成 `[]` | 日期、作者、说明 |
 
-状态枚举（wbs / milestones / raid 共用）：`done / in_progress / todo / deferred / planned / open / mitigating / accepted / closed`。tickets 状态：`todo / in_progress / resolved / closed / cancelled`。
+## wbs[]
 
-## wbs[] 行
-
-| 字段 | 说明 |
-| --- | --- |
-| `id` | 点分层级 id（`1` / `1.2` / `1.2.1`），全局唯一；父 id 必须存在 |
-| `level` | 1–4 的整数，必须与 id 深度一致 |
-| `status` | 上表枚举；与 pct 一致性会被验：`done` ⇔ pct=100、`todo` ⇒ pct=0 |
-| `pct` | 0–100 的有限数 |
-| `owner` | 负责人（字符串） |
-| `sprint` | 迭代 id（可空，不再自动编造默认值） |
-| `start` / `end` | 真实日期，end ≥ start |
-| `effortDays` | 非负数；加重进度的权重 |
-| `actualStart` / `actualEnd` / `actualEffort` | 实绩（可选）；actualEnd ≥ actualStart；验证后保留，不会被丢弃 |
-| `dependsOn` | 其他 `wbs.id` 数组；不得悬空、自依赖或成环 |
-| `relations` | `{predecessorId, type: FS/SS/FF/SF, lagDays}`，predecessorId 必须存在 |
-| `deliverable` / `acceptance` / `checklistRef` | 交付物 / 验收标准 / 工程轨 ID |
-
-## 指标口径（CLI 与 Web 统一）
-
-- **末端任务**：不被任何任务当作父级的任务（按 id 前缀判定），不用 level 固定值。
-- **加重进度**：末端任务按 effortDays 加权（权重缺失或非正时按 1），`Σ(权重×pct) / Σ权重`。末端为空时为 null，成果物显示 N/A，不显示 0%。
-- **进度差异**：计划进度按工作日历线性计算；开始日已过的 todo 不再被当作未开始，照常算 behind。
-- **健康度**：在末端集合上判定，deferred 不计入；返回状态附理由（任务 id 与计划/实绩差）；末端为空时为 `UNKNOWN`。手填 `overallStatus` 与自动判定不一致时，`status-summary.json` 输出 `healthConflict: true`，HTML 显式标注。
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `id` / `name` | ✓ | 编号和作业名 |
+| `level` | ✓ | 1 起的正整数。树的父子还看数组顺序和这个层级 |
+| `type` | ✓ | 例如 `phase`、`task` |
+| `status` | ✓ | 内置是 `todo` / `in_progress` / `done` / `deferred`。マスタ里还可以有别的 id，含义用 `masters.statuses` |
+| `pct` | ✓ | 0–100 |
+| `owner` |  | 担当者的名字，可以空 |
+| `start` / `end` | ✓ | `YYYY-MM-DD`，结束日不能早于开始日 |
+| `effortDays` | ✓ | 0 以上 |
+| `dependsOn` |  | 前置作业 id。没有就当空数组 |
+| `relations` |  | `{ predecessorId, type: FS\|SS\|FF\|SF, lagDays }` |
+| `deliverable` |  | 成果物，可以空 |
+| `acceptance` / `evidence` |  | 有受入条件且证据为空时，不能把作业改成完了 |
+| `forecastEnd` |  | 预测结束日，和计划结束日分开 |
+| `actualStart` / `actualEnd` / `actualEffort` |  | 实绩。写了就必须是合法日期或数字 |
+| `sprint` / `checklistRef` / `nameJa` |  | 没有 `sprint` 时，校验会补 `SP-1` |
 
 改完 JSON 后：
 

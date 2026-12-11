@@ -1,4 +1,5 @@
 {
+  "schemaVersion": 1,
   "meta": {
     "projectCode": "PMO-KIT-DEV",
     "projectName": "pmo-kit WBS 開発プロジェクト",
@@ -6,7 +7,7 @@
     "planStart": "2026-09-14",
     "planEnd": "2026-09-30",
     "dataDate": "2026-09-14",
-    "baseline": "Ver 1.1.0",
+    "baseline": "Ver 1.3.0",
     "overallStatus": "GREEN"
   },
   "calendar": {

@@ -13,7 +13,7 @@
  * 5. 親タスク（サマリー）は折線の打点をスキップし、リーフタスク（最下層作業）のみを串刺し接続。
  */
 
-import { dayNumber, isoDate, getStatusDate } from "./utils.js";
+import { taskHealth } from "./domain/project-control.js";
 
 /**
  * タスクが親タスク（子階層を持つか）を判定します。
@@ -87,28 +87,15 @@ export function calculateTaskSummary(wbs, task, taskIndex) {
  * タスクが遅延状態にあるかを精密に判定します。
  * @returns {boolean} 遅延している場合 true
  */
-export function isTaskDelayed(task, summary, statusDateStr) {
-  if (summary.status === "done") return false;
-  const statusDay = dayNumber(statusDateStr);
-  const taskStartDay = dayNumber(summary.start);
-  const taskEndDay = dayNumber(summary.end);
-
-  // 1. 完了予定日を過ぎているのに未完了
-  if (taskEndDay < statusDay) return true;
-
-  // 2. 未着手だが着手予定日を過ぎている
-  if ((Number(summary.pct) || 0) === 0 && taskStartDay < statusDay) return true;
-
-  // 3. 進行中だが、経過期間に対して進捗率が計画より下回っている
-  if (statusDay >= taskStartDay && statusDay <= taskEndDay) {
-    const plannedDuration = Math.max(1, taskEndDay - taskStartDay + 1);
-    const elapsedDuration = statusDay - taskStartDay + 1;
-    const expectedPct = (elapsedDuration / plannedDuration) * 100;
-    // 10%以上の乖離で遅延警告
-    if ((Number(summary.pct) || 0) < expectedPct - 10) return true;
-  }
-
-  return false;
+export function isTaskDelayed(task, summary, statusDateStr, calendar = {}) {
+  return taskHealth({
+    id: task?.id,
+    start: summary?.start,
+    end: summary?.end,
+    pct: Number(summary?.pct) || 0,
+    status: summary?.status,
+    level: task?.level,
+  }, statusDateStr, calendar).delayed;
 }
 
 /**

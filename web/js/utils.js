@@ -23,6 +23,7 @@ export const RAID_TYPE_LABELS = {
   Issue: "課題",
   Assumption: "前提",
   Dependency: "依存関係",
+  Decision: "意思決定",
 };
 
 export const $ = (selector) => document.querySelector(selector);
@@ -33,6 +34,15 @@ export const $$ = (selector) => [...document.querySelectorAll(selector)];
  */
 export function cleanText(value) {
   return String(value ?? "").replace(/[—–]/g, "-");
+}
+
+/** innerHTML に入れる文字列用。ダッシュの正規化と HTML エスケープをまとめて行う。 */
+export function escapeHtml(value) {
+  return cleanText(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 /**

@@ -136,6 +136,22 @@ test("疑問点はまず起票者を担当者に戻す", () => {
   assert.equal(returned.status, "todo");
 });
 
+test("同じ意味の状態は切り替えられ、回答待ちは進行中として完了へ進める", () => {
+  const statuses = [
+    { id: "todo", kind: "todo" },
+    { id: "in_progress", kind: "in_progress" },
+    { id: "done", kind: "done" },
+    { id: "wait-design", kind: "in_progress" },
+    { id: "wait-dev", kind: "in_progress" },
+  ];
+  assert.equal(canChangeWbsStatus("wait-design", "wait-dev", statuses), true);
+  assert.equal(canChangeWbsStatus("in_progress", "wait-vendor", statuses), true);
+  assert.equal(canChangeWbsStatus("todo", "wait-design", statuses), true);
+  assert.equal(canChangeWbsStatus("todo", "done", statuses), false);
+  assert.equal(canChangeWbsStatus("wait-design", "done", statuses), true);
+  assert.equal(wbsStatusForPct("wait-design", 40, 50, statuses).status, "wait-design");
+});
+
 test("WBS は合法な遷移だけを許し、進捗率 0 から 100 へは飛べない", () => {
   assert.equal(canChangeWbsStatus("todo", "done"), false);
   assert.equal(canChangeWbsStatus("todo", "in_progress"), true);

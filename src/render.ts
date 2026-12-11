@@ -1,5 +1,5 @@
 /**
- * project-plan.json から納品物を生成する。
+ * Render Tier-1 style PMO pack from deliverables/pmo/project-plan.json
  * → plan.html, wbs.csv, schedule.csv, milestones.csv, gantt.mmd,
  *   status-summary.json, reports/weekly-status-latest.md
  */
@@ -7,18 +7,16 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
-  daysBetweenInclusive,
   deriveHealthReport,
+  daysBetweenInclusive,
   leafTasks,
-  progressVariance,
-  weightedProgress,
+  projectHealth,
+  taskHealth,
 } from "./domain/project-control.ts";
-import { validateProjectPlan } from "./domain/project-plan.ts";
-import type { PlanStatus, ProjectPlan, WbsTask } from "./domain/project-plan.ts";
+import { prepareProjectPlan, type PlanStatus, type ProjectPlan, type WbsTask } from "./domain/project-plan.ts";
+import { buildWeeklyReport } from "../web/js/weekly.js";
 
-// 成果物生成はドメイン層の型を正本とする（render 独自の Plan 型は廃止）。
 type Status = PlanStatus;
-type WbsItem = WbsTask;
 type Plan = ProjectPlan;
 
 function usage(): never {
@@ -56,8 +54,6 @@ function parseArgs(argv: string[]): { planPath: string; outDir: string } {
 
 export function csvEscape(value: string | number): string {
   let text = String(value ?? "");
-  // 表計算ソフトの数式インジェクション対策：先頭（空白の直後を含む）が
-  // = + - @ のセルは数式として実行されうるため、引用符を前置する。
   if (/^\s*[=+\-@]/.test(text)) text = `'${text}`;
   if (/[",\n\r]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
   return text;
@@ -73,15 +69,15 @@ function parseDay(iso: string): number {
 
 function statusLabel(status: Status): string {
   const map: Record<string, string> = {
-    done: "Done",
-    in_progress: "In Progress",
-    todo: "To Do",
-    deferred: "Deferred",
-    planned: "Planned",
-    open: "Open",
-    mitigating: "Mitigating",
-    accepted: "Accepted",
-    closed: "Closed",
+    done: "完了",
+    in_progress: "進行中",
+    todo: "未着手",
+    deferred: "保留",
+    planned: "計画済み",
+    open: "未対応",
+    mitigating: "対応中",
+    accepted: "受容",
+    closed: "クローズ",
   };
   return map[status] ?? status;
 }
@@ -108,39 +104,37 @@ function writeCsv(path: string, headers: string[], rows: Array<Array<string | nu
   writeFileSync(path, `${body}\n`, "utf8");
 }
 
-function metaText(meta: Plan["meta"], key: string, fallback = "—"): string {
-  const value = meta[key];
-  if (typeof value === "string" && value.trim()) return value.trim();
-  if (Array.isArray(value) && value.length > 0) return value.join(", ");
-  return fallback;
+function sectionName(plan: Plan, id: string): string {
+  const rootId = id.split(".")[0];
+  const root = plan.wbs.find((task) => task.id === rootId);
+  return root?.name || "WBS";
 }
 
-/** Mermaid の行構文を壊す文字（区切りのカンマ・セミコロン・改行等）を取り除く。 */
 export function mermaidSafe(value: string): string {
   return value.replace(/[:#,;\n\r]/g, " ").replace(/\s+/g, " ").trim();
 }
 
-function phaseSection(plan: Plan, id: string): string {
+function renderMermaidSection(plan: Plan, id: string): string {
   const rootId = id.split(".")[0];
-  const phase = plan.wbs.find((item) => item.id === rootId);
-  return mermaidSafe(phase?.name || `Phase ${rootId}`);
+  const root = plan.wbs.find((task) => task.id === rootId);
+  return mermaidSafe(root?.name || `Phase ${rootId}`);
 }
 
 export function renderMermaid(plan: Plan): string {
   const tasks = plan.wbs.filter((w) => w.level <= 2 && w.status !== "deferred");
-  const includedIds = new Set(tasks.map((w) => w.id));
-  const title = mermaidSafe(metaText(plan.meta, "projectName", "Project"));
+  const includedIds = new Set(tasks.map((task) => task.id));
+  const title = mermaidSafe(String(plan.meta.projectName || "Project"));
   const lines = [
     "gantt",
     "    dateFormat  YYYY-MM-DD",
-    "    title       " + title,
+    `    title       ${title}`,
     "    excludes    weekends",
     "",
   ];
 
-  const sections = new Map<string, WbsItem[]>();
+  const sections = new Map<string, WbsTask[]>();
   for (const task of tasks) {
-    const section = phaseSection(plan, task.id);
+    const section = renderMermaidSection(plan, task.id);
     const list = sections.get(section) ?? [];
     list.push(task);
     sections.set(section, list);
@@ -156,12 +150,11 @@ export function renderMermaid(plan: Plan): string {
       const safe = mermaidSafe(item.name);
       const id = `t${item.id.replace(/\./g, "_")}`;
       const tagPart = tag ? `${tag}, ` : "";
-      // 依存関係は after で表現する（表示集合に含まれる前任だけ）。
-      const deps = (item.dependsOn ?? []).filter((dep) => includedIds.has(dep));
-      const startPart = deps.length > 0
-        ? `after ${deps.map((dep) => `t${dep.replace(/\./g, "_")}`).join(" ")}`
+      const dependencies = (item.dependsOn || []).filter((dependency) => includedIds.has(dependency));
+      const start = dependencies.length
+        ? `after ${dependencies.map((dependency) => `t${dependency.replace(/\./g, "_")}`).join(" ")}`
         : item.start;
-      lines.push(`    ${safe} :${tagPart}${id}, ${startPart}, ${item.end}`);
+      lines.push(`    ${safe} :${tagPart}${id}, ${start}, ${item.end}`);
     }
     lines.push("");
   }
@@ -174,94 +167,31 @@ export function renderMermaid(plan: Plan): string {
   return `${lines.join("\n")}\n`;
 }
 
-/** Markdown 表のセル内で表を壊す文字をエスケープする。 */
 export function mdCell(value: string | number): string {
   return String(value ?? "").replace(/\|/g, "\\|").replace(/[\r\n]+/g, " ");
 }
 
 export function renderWeekly(plan: Plan): string {
-  const meta = plan.meta;
-  // 集計口径は末端タスク（統一定義）で統一する。親子を二重に数えない。
-  const leaf = leafTasks(plan.wbs);
-  const done = leaf.filter((w) => w.status === "done");
-  const openRaid = plan.raid.filter((r) => r.status === "open" || r.status === "mitigating");
-  const projectName = metaText(meta, "projectName", "プロジェクト");
-  const preparedBy = metaText(meta, "preparedBy", metaText(meta, "pm"));
-  const baseline = metaText(meta, "baselineVersion", metaText(meta, "baseline"));
-  const note = metaText(meta, "overallStatusNote", "");
-  const openLeaf = leaf.filter((w) => w.status === "todo" || w.status === "in_progress");
-  // 次の焦点は末端の未完了を終了日の早い順に並べる。
-  const next = [...openLeaf].sort((a, b) => a.end.localeCompare(b.end)).slice(0, 8);
-  const summary = note && note !== "—"
-    ? note
-    : leaf.length > 0
-      ? `データ日 ${meta.dataDate} 時点で、末端タスクは完了 ${done.length} 件、未完了 ${openLeaf.length} 件です。`
-      : `データ日 ${meta.dataDate} 時点で、末端タスクは登録されていません。`;
-
-  const doneLines = done
-    .slice(-8)
-    .map((w) => `- [x] **${w.id} ${w.name}** — ${w.deliverable}`)
-    .join("\n");
-
-  const nextLines = next
-    .map((w, i) => `${i + 1}. **WBS ${w.id}:** ${w.name}（担当: ${w.owner}）→ ${w.deliverable}`)
-    .join("\n");
-
+  const leaves = leafTasks(plan.wbs);
+  const complete = leaves.filter((task) => task.status === "done" || task.pct === 100).length;
+  const openRaid = plan.raid.filter((item) => item.status === "open" || item.status === "mitigating");
   const raidTable = openRaid
-    .map(
-      (r) =>
-        `| ${mdCell(r.id)} | ${mdCell(r.title)} | ${mdCell(r.impact)} | ${mdCell(r.owner)} | ${mdCell(r.response)} |`,
-    )
+    .map((item) => `| ${mdCell(item.id)} | ${mdCell(item.title)} | ${mdCell(item.impact)} | ${mdCell(item.owner)} | ${mdCell(item.response)} |`)
     .join("\n");
-
-  const asks = openRaid.length
-    ? openRaid.map((r) => `- [ ] **${r.id}** ${r.title}（担当: ${r.owner}）`).join("\n")
-    : "- [ ] 現時点で起票された判断依頼はありません。";
-
-  const traffic =
-    String(meta.overallStatus) === "GREEN" ? "GREEN" :
-    String(meta.overallStatus) === "AMBER" ? "AMBER" :
-    String(meta.overallStatus) === "RED" ? "RED" :
-    metaText(meta, "overallStatus");
-
-  return `# ${projectName} 週次ステータス
-
-**日付:** ${meta.dataDate} | **作成:** ${preparedBy}  
-**全体ステータス:** ${traffic}  
-**ベースライン:** ${baseline}
-
----
-
-### 1. 概要
-
-${summary}
-
-### 2. マイルストーンと進捗
-
-${doneLines || "- （完了タスクはありません）"}
-
-**マイルストーン**
-
-${plan.milestones.map((m) => `- **${m.id} ${m.name}** (${m.date}) — ${statusLabel(m.status)} · ${m.exitCriteria}`).join("\n")}
-
-### 3. 次の焦点
-
-${nextLines || "- （未完了タスクはありません）"}
-
-### 4. RAID
-
-| ID | 内容 | 影響 | 担当 | 対応 |
-| :--- | :--- | :--- | :--- | :--- |
-${raidTable || "| — | — | — | — | — |"}
-
-### 5. 判断が必要な事項
-
-${asks}
-
----
-
-*project-plan.json から \`npm run render\` で生成。顧客向けの文章は生成後に整えてください。*
-`;
+  const report = buildWeeklyReport(plan, String(plan.meta.dataDate || "—"));
+  return [
+    report,
+    "## 集計",
+    "",
+    `末端タスクは完了 ${complete} 件、未完了 ${leaves.length - complete} 件です。`,
+    "",
+    "## RAID 一覧",
+    "",
+    "| ID | 内容 | 影響 | 担当 | 対応 |",
+    "| :--- | :--- | :--- | :--- | :--- |",
+    raidTable || "| — | — | — | — | — |",
+    "",
+  ].join("\n");
 }
 
 export function renderHtml(plan: Plan): string {
@@ -273,16 +203,14 @@ export function renderHtml(plan: Plan): string {
   const totalDays = daysBetween(planStart, planEnd);
   const todayPct = Math.min(100, Math.max(0, ((parseDay(dataDate) - origin) / totalDays) * 100));
 
-  const leafLike = leafTasks(plan.wbs);
-  const done = leafLike.filter((w) => w.status === "done").length;
-  const wip = leafLike.filter((w) => w.status === "in_progress").length;
-  const todo = leafLike.filter((w) => w.status === "todo").length;
-  const deferred = leafLike.filter((w) => w.status === "deferred").length;
-  const weighted = weightedProgress(leafLike);
-  const healthReport = deriveHealthReport(leafLike, dataDate, plan.calendar);
+  const leaves = leafTasks(plan.wbs);
+  const health = projectHealth(plan.wbs, dataDate, plan.calendar);
+  const done = leaves.filter((w) => w.status === "done").length;
+  const wip = leaves.filter((w) => w.status === "in_progress").length;
+  const todo = leaves.filter((w) => w.status === "todo").length;
+  const deferred = leaves.filter((w) => w.status === "deferred").length;
 
   const overall = String(meta.overallStatus || "GREEN");
-  const healthConflict = Boolean(meta.overallStatus) && overall !== healthReport.status;
   const overallClass =
     overall === "GREEN" ? "ok" : overall === "AMBER" ? "warn" : "risk";
 
@@ -322,9 +250,9 @@ export function renderHtml(plan: Plan): string {
     .map((w) => {
       const tone = statusTone(w.status);
       return `<div class="gantt-row">
-        <div class="gantt-label"><span class="mono">${escapeHtml(w.id)}</span> ${escapeHtml(w.name)}</div>
+        <div class="gantt-label"><span class="mono">${w.id}</span> ${escapeHtml(w.name)}</div>
         <div class="gantt-track">
-          <div class="gantt-bar ${tone}" style="left:${w.left}%;width:${w.width}%" title="${escapeHtml(w.start)} → ${escapeHtml(w.end)}"></div>
+          <div class="gantt-bar ${tone}" style="left:${w.left}%;width:${w.width}%" title="${w.start} → ${w.end}"></div>
         </div>
       </div>`;
     })
@@ -335,12 +263,12 @@ export function renderHtml(plan: Plan): string {
       const indent = "&nbsp;".repeat(Math.max(0, (w.level - 1) * 3));
       const tone = statusTone(w.status);
       return `<tr class="lvl-${w.level}">
-        <td class="mono">${escapeHtml(w.id)}</td>
+        <td class="mono">${w.id}</td>
         <td>${indent}<strong>${escapeHtml(w.name)}</strong>${w.nameJa ? `<div class="ja">${escapeHtml(w.nameJa)}</div>` : ""}</td>
         <td><span class="pill ${tone}">${statusLabel(w.status)}</span></td>
         <td class="num">${w.pct}%</td>
         <td>${escapeHtml(w.owner)}</td>
-        <td class="mono">${escapeHtml(w.start)}<br/>${escapeHtml(w.end)}</td>
+        <td class="mono">${w.start}<br/>${w.end}</td>
         <td class="num">${w.effortDays}</td>
         <td>${escapeHtml(w.deliverable)}${w.acceptance ? `<div class="ja">AC: ${escapeHtml(w.acceptance)}</div>` : ""}</td>
         <td class="mono">${escapeHtml(w.checklistRef)}</td>
@@ -351,8 +279,8 @@ export function renderHtml(plan: Plan): string {
   const milestoneHtml = plan.milestones
     .map(
       (m) => `<div class="ms">
-        <div class="ms-id">${escapeHtml(m.id)}</div>
-        <div class="ms-date">${escapeHtml(m.date)}</div>
+        <div class="ms-id">${m.id}</div>
+        <div class="ms-date">${m.date}</div>
         <div class="ms-name">${escapeHtml(m.name)}</div>
         <div class="ms-exit">${escapeHtml(m.exitCriteria)}</div>
         <span class="pill ${statusTone(m.status)}">${statusLabel(m.status)}</span>
@@ -361,7 +289,7 @@ export function renderHtml(plan: Plan): string {
     .join("\n");
 
   const roleIds = plan.roles.map((r) => r.id);
-  const raciHead = ["Activity", ...roleIds].map((h) => `<th>${escapeHtml(h)}</th>`).join("");
+  const raciHead = ["Activity", ...roleIds].map((h) => `<th>${h}</th>`).join("");
   const raciBody = plan.raci
     .map((row) => {
       const cells = [row.activity, ...roleIds.map((id) => row[id] ?? "—")]
@@ -374,12 +302,12 @@ export function renderHtml(plan: Plan): string {
   const raidBody = plan.raid
     .map(
       (r) => `<tr>
-        <td class="mono">${escapeHtml(r.id)}</td>
-        <td>${escapeHtml(r.type)}</td>
+        <td class="mono">${r.id}</td>
+        <td>${r.type}</td>
         <td>${escapeHtml(r.title)}</td>
-        <td class="center">${escapeHtml(r.impact)}</td>
-        <td class="center">${escapeHtml(r.likelihood)}</td>
-        <td>${escapeHtml(r.owner)}</td>
+        <td class="center">${r.impact}</td>
+        <td class="center">${r.likelihood}</td>
+        <td>${r.owner}</td>
         <td>${escapeHtml(r.response)}</td>
         <td><span class="pill ${statusTone(r.status)}">${statusLabel(r.status)}</span></td>
       </tr>`,
@@ -389,9 +317,9 @@ export function renderHtml(plan: Plan): string {
   const sprintBody = plan.sprints
     .map(
       (s) => `<tr>
-        <td class="mono">${escapeHtml(s.id)}</td>
+        <td class="mono">${s.id}</td>
         <td>${escapeHtml(s.name)}</td>
-        <td class="mono">${escapeHtml(s.start)} → ${escapeHtml(s.end)}</td>
+        <td class="mono">${s.start} → ${s.end}</td>
         <td>${escapeHtml(s.goal)}</td>
       </tr>`,
     )
@@ -402,14 +330,14 @@ export function renderHtml(plan: Plan): string {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${escapeHtml(String(meta.projectName))} — Delivery Pack</title>
+  <title>${escapeHtml(String(meta.projectName))} — プロジェクト報告書</title>
   <style>
     :root {
       --ink: #2a2118; --muted: #6f6256; --line: #e6dccf; --paper: #fffaf3;
       --card: #ffffff; --accent: #8a5a2b; --ok: #2f6b4f; --warn: #9a6b16;
       --risk: #9b3b32; --muted-pill: #8a8178; --track: #f1e8db;
-      --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", serif;
-      --sans: "Segoe UI", "Helvetica Neue", Arial, "PingFang SC", "Noto Sans SC", sans-serif;
+      --serif: "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif JP", serif;
+      --sans: "Yu Gothic", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
       --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
     }
     * { box-sizing: border-box; }
@@ -489,62 +417,60 @@ export function renderHtml(plan: Plan): string {
 </head>
 <body>
   <div class="page">
-    <div class="actions"><button onclick="window.print()">Print / Save as PDF</button></div>
+    <div class="actions"><button onclick="window.print()">印刷 / PDF 保存</button></div>
     <header class="cover">
-      <p class="eyebrow">PMO デリバリーパック</p>
-      <div class="banner"><span class="pill ${overallClass}">${escapeHtml(overall)}</span><span class="sub" style="margin:0">${escapeHtml(String(meta.overallStatusNote || ""))}</span>${healthConflict ? `<span class="sub" style="margin:0">（自動判定は ${escapeHtml(healthReport.status)} です。手入力と一致していません）</span>` : ""}</div>
-      <h1>${escapeHtml(metaText(meta, "projectName"))}</h1>
-      <p class="sub">${escapeHtml(metaText(meta, "projectNameJa", metaText(meta, "projectCode")))} · ${escapeHtml(metaText(meta, "baselineVersion", metaText(meta, "baseline")))} · Doc v${escapeHtml(metaText(meta, "documentVersion", "1"))}</p>
+      <p class="eyebrow">pmo-kit</p>
+      <div class="banner"><span class="pill ${overallClass}">手入力 ${escapeHtml(overall)}</span><span class="pill ${health.status === "GREEN" ? "ok" : health.status === "AMBER" ? "warn" : health.status === "RED" ? "risk" : "muted"}">算出 ${escapeHtml(health.label)}</span></div>
+      <h1>${escapeHtml(String(meta.projectName || ""))}</h1>
+      <p class="sub">${escapeHtml(String(meta.baseline || ""))} · 基準日 ${escapeHtml(dataDate)}</p>
+      <p class="sub">${escapeHtml(health.reason)}</p>
       <div class="meta-grid">
-        <div class="meta-item"><div class="k">Sponsor</div><div class="v">${escapeHtml(metaText(meta, "sponsor"))}</div></div>
-        <div class="meta-item"><div class="k">Prepared by</div><div class="v">${escapeHtml(metaText(meta, "preparedBy", metaText(meta, "pm")))}</div></div>
-        <div class="meta-item"><div class="k">Data date</div><div class="v">${escapeHtml(dataDate)}</div></div>
-        <div class="meta-item"><div class="k">Product</div><div class="v">${escapeHtml(metaText(meta, "productVersion"))}</div></div>
-        <div class="meta-item"><div class="k">Client framing</div><div class="v">${escapeHtml(metaText(meta, "client"))}</div></div>
-        <div class="meta-item"><div class="k">Methodology</div><div class="v">${escapeHtml(metaText(meta, "methodology"))}</div></div>
-        <div class="meta-item"><div class="k">Plan window</div><div class="v">${planStart} → ${planEnd}</div></div>
-        <div class="meta-item"><div class="k">Note</div><div class="v">${escapeHtml(metaText(meta, "currencyNote"))}</div></div>
+        <div class="meta-item"><div class="k">責任者</div><div class="v">${escapeHtml(String(meta.pm || ""))}</div></div>
+        <div class="meta-item"><div class="k">基準日</div><div class="v">${escapeHtml(dataDate)}</div></div>
+        <div class="meta-item"><div class="k">計画期間</div><div class="v">${planStart} → ${planEnd}</div></div>
+        <div class="meta-item"><div class="k">ベースライン</div><div class="v">${escapeHtml(String(meta.baseline || ""))}</div></div>
       </div>
       <div class="stats">
-        <div class="stat"><div class="n">${weighted === null ? "—" : `${weighted.toFixed(0)}%`}</div><div class="l">加重進捗（末端・工数加重）</div></div>
-        <div class="stat"><div class="n">${done}</div><div class="l">Done</div></div>
-        <div class="stat"><div class="n">${wip}</div><div class="l">In progress</div></div>
-        <div class="stat"><div class="n">${todo}</div><div class="l">To do</div></div>
-        <div class="stat"><div class="n">${deferred}</div><div class="l">Deferred</div></div>
+        <div class="stat"><div class="n">${health.actualPct == null ? "-" : `${health.actualPct}%`}</div><div class="l">実績</div></div>
+        <div class="stat"><div class="n">${health.plannedPct == null ? "-" : `${health.plannedPct}%`}</div><div class="l">計画消化（休日を除く）</div></div>
+        <div class="stat"><div class="n">${done}</div><div class="l">完了</div></div>
+        <div class="stat"><div class="n">${wip}</div><div class="l">進行中</div></div>
+        <div class="stat"><div class="n">${todo}</div><div class="l">未着手</div></div>
+        <div class="stat"><div class="n">${deferred}</div><div class="l">保留</div></div>
       </div>
     </header>
 
     <section>
-      <h2>1. 運営モデル（一人多帽）</h2>
-      <p class="section-lead">看板と承認は役割で分離し、実行者は同一人物です。顧客向けの説明は左の Sponsor、交付は3つの実行帽で行います。</p>
+      <h2>1. 推進体制</h2>
+      <p class="section-lead">計画に組織があるときだけ、スポンサーと実行の帽子を出します。</p>
       ${orgHtml}
     </section>
 
     <section>
-      <h2>2. Milestones（Stage-Gate）</h2>
+      <h2>2. マイルストーン</h2>
       <div class="ms-grid">${milestoneHtml}</div>
     </section>
 
     <section>
-      <h2>3. Sprint / Week calendar</h2>
-      <table><thead><tr><th>ID</th><th>Window</th><th>Dates</th><th>Goal</th></tr></thead><tbody>${sprintBody}</tbody></table>
+      <h2>3. スプリント / 週次計画</h2>
+      <table><thead><tr><th>ID</th><th>名称</th><th>期間</th><th>目標</th></tr></thead><tbody>${sprintBody}</tbody></table>
     </section>
 
     <section>
-      <h2>4. Gantt（L1–L2 client view）</h2>
-      <p class="section-lead">緑=完了 / 琥珀=進行中 / 赤=未着手。縦線=データ日。詳細は WBS 表と CSV を参照してください。</p>
+      <h2>4. ガントチャート</h2>
+      <p class="section-lead">第 1・第 2 階層だけを描きます。縦線は基準日です。</p>
       <div class="gantt-wrap">
-        <div class="gantt-axis"><span>${planStart}</span><span>Data date ${dataDate}</span><span>${planEnd}</span></div>
+        <div class="gantt-axis"><span>${planStart}</span><span>基準日 ${dataDate}</span><span>${planEnd}</span></div>
         <div class="today-line"></div>
         ${ganttHtml}
       </div>
     </section>
 
     <section>
-      <h2>5. WBS dictionary（含交付物与验收）</h2>
-      <p class="section-lead">顧客向けコード 1–6。checklistRef で工程ゲート（P0/P1）を追跡します。</p>
+      <h2>5. WBS 作業一覧</h2>
+      <p class="section-lead">成果物と受入条件は、この計画に書いてあるものだけを出します。</p>
       <table>
-        <thead><tr><th>WBS</th><th>Name</th><th>Status</th><th>%</th><th>Owner</th><th>Dates</th><th>Effort</th><th>Deliverable / AC</th><th>Eng Ref</th></tr></thead>
+        <thead><tr><th>WBS</th><th>作業項目</th><th>状態</th><th>進捗率</th><th>担当者</th><th>期間</th><th>工数</th><th>成果物 / 受入条件</th><th>関連資料</th></tr></thead>
         <tbody>${wbsRows}</tbody>
       </table>
     </section>
@@ -555,26 +481,26 @@ export function renderHtml(plan: Plan): string {
     </section>
 
     <section>
-      <h2>7. RAID</h2>
+      <h2>7. リスク・課題・依存関係</h2>
       <table>
-        <thead><tr><th>ID</th><th>Type</th><th>Title</th><th>I</th><th>L</th><th>Owner</th><th>Response</th><th>Status</th></tr></thead>
+        <thead><tr><th>ID</th><th>種別</th><th>件名</th><th>影響度</th><th>発生確率</th><th>担当者</th><th>対応方針</th><th>状態</th></tr></thead>
         <tbody>${raidBody}</tbody>
       </table>
     </section>
 
     <div class="footer">
-      <span>${escapeHtml(metaText(meta, "confidentiality", "Local project data"))}</span>
-      <span>SSOT: project-plan.json · rendered by pmo-kit</span>
+      <span>${escapeHtml(String(meta.confidentiality))}</span>
+      <span>正本: project-plan.json · pmo-kit で生成</span>
     </div>
   </div>
 </body>
 </html>`;
 }
 
-function main() {
+async function main() {
   const { planPath, outDir } = parseArgs(process.argv.slice(2));
   mkdirSync(join(outDir, "reports"), { recursive: true });
-  const plan = validateProjectPlan(JSON.parse(readFileSync(planPath, "utf8"))) as Plan;
+  const plan = prepareProjectPlan(JSON.parse(readFileSync(planPath, "utf8"))).plan;
 
   writeCsv(
     join(outDir, "wbs.csv"),
@@ -608,30 +534,33 @@ function main() {
   writeFileSync(join(outDir, "plan.html"), renderHtml(plan), "utf8");
   writeFileSync(join(outDir, "reports", "weekly-status-latest.md"), renderWeekly(plan), "utf8");
 
-  const leafLike = leafTasks(plan.wbs);
-  const healthReport = deriveHealthReport(leafLike, String(plan.meta.dataDate), plan.calendar);
-  const declaredStatus = typeof plan.meta.overallStatus === "string" ? plan.meta.overallStatus : null;
+  const dataDate = String(plan.meta.dataDate);
+  const health = projectHealth(plan.wbs, dataDate, plan.calendar);
+  const healthReport = deriveHealthReport(plan.wbs, dataDate, plan.calendar);
+  const leaves = leafTasks(plan.wbs);
   writeFileSync(
     join(outDir, "status-summary.json"),
     `${JSON.stringify(
       {
-        dataDate: plan.meta.dataDate,
+        dataDate,
         overallStatus: plan.meta.overallStatus,
-        productVersion: plan.meta.productVersion,
-        baselineVersion: plan.meta.baselineVersion,
-        // 末端タスクの工数加重。末端が無い場合は null（0% と偽らない）。
-        weightedProgressPct: weightedProgress(leafLike),
-        derivedHealth: healthReport.status,
+        baseline: plan.meta.baseline,
+        derivedHealth: health.status,
+        derivedReason: health.reason,
         healthReasons: healthReport.reasons,
-        healthConflict: declaredStatus !== null && declaredStatus !== healthReport.status,
-        variances: leafLike.map((task) => ({
+        healthConflict: Boolean(plan.meta.overallStatus) && plan.meta.overallStatus !== health.status,
+        plannedPct: health.plannedPct,
+        actualPct: health.actualPct,
+        variancePct: health.variancePct,
+        delayedCount: health.delayedCount,
+        tasks: leaves.map((task) => ({
           id: task.id,
-          ...progressVariance(task, String(plan.meta.dataDate), plan.calendar),
+          ...taskHealth(task, dataDate, plan.calendar),
         })),
         counts: {
-          done: leafLike.filter((w) => w.status === "done").length,
-          in_progress: leafLike.filter((w) => w.status === "in_progress").length,
-          todo: leafLike.filter((w) => w.status === "todo").length,
+          done: leaves.filter((w) => w.status === "done").length,
+          in_progress: leaves.filter((w) => w.status === "in_progress").length,
+          todo: leaves.filter((w) => w.status === "todo").length,
         },
         nextMilestones: plan.milestones.filter((m) => m.status !== "done"),
       },
@@ -641,13 +570,12 @@ function main() {
     "utf8",
   );
 
-  console.log(`PMO pack rendered`);
-  console.log(`  plan: ${planPath}`);
-  console.log(`  out:  ${outDir}`);
-  console.log(`  open: ${join(outDir, "plan.html")}`);
+  console.log("PMO 成果物を生成しました");
+  console.log(`  計画: ${planPath}`);
+  console.log(`  出力先: ${outDir}`);
+  console.log(`  表示: ${join(outDir, "plan.html")}`);
 }
 
-// CLI として直接実行された場合だけ main を走らせる（テストからの import を可能にする）。
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main();
 }

@@ -3,7 +3,7 @@
  * 状態遷移そのものは ticket-fsm.js に委譲します。
  */
 
-import { $, esc } from "../utils.js";
+import { $, escapeHtml } from "../utils.js";
 import {
   QUEUE_LABELS,
   TICKET_STATUS_LABELS,
@@ -21,6 +21,10 @@ const QUEUE_NOTES = {
   improvement: "横断定例またはPM定例で拾う",
 };
 
+function esc(value) {
+  return escapeHtml(value);
+}
+
 function statusChip(status) {
   const label = TICKET_STATUS_LABELS[status] || status;
   return `<span class="status-chip status-${esc(status)}">${esc(label)}</span>`;
@@ -32,6 +36,9 @@ export function collectPeople(plan, actor) {
   if (plan?.meta?.pm) names.add(plan.meta.pm);
   (plan?.roles || []).forEach((role) => {
     if (role.person) names.add(role.person);
+  });
+  (plan?.wbs || []).forEach((task) => {
+    if (task.owner) names.add(task.owner);
   });
   (plan?.tickets || []).forEach((ticket) => {
     if (ticket.reporter) names.add(ticket.reporter);

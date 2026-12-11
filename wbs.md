@@ -1,20 +1,15 @@
-# WBS 工作入口
+# 工作顺序
 
-本文件保留为后续 WBS 分解、开发任务拆解和验收记录的工作入口。
+设计正文不写在这里。读 [docs/README.md](docs/README.md)。
 
-## 规范来源
+当前状态以 [README](README.md) 和 [变更记录](docs/10-changelog.md) 为准。历史重构方案中的阶段版本号不是已发布版本。
 
-- [WBS Excel 源分析](docs/design/wbs-excel-source-analysis.md)
-- [WBS 功能设计](docs/design/wbs-feature-design.md)
-- [PMO 产品蓝图](docs/design/pmo-kit-product-blueprint.md)
-- [WBS 原始模板](inputs/reference/WBS_Templete1.xlsx)
+已实现：计划迁移与共享校验、进度及健康度计算、WBS 安全操作、半年演示和原生 Excel 往返。
 
-## 当前工作顺序
+仍待处理：
 
-1. 完成原始 Excel 的结构、样式、公式和规则快照。
-2. 建立共享领域模型、schema 版本和迁移策略。
-3. 实现 WBS 编辑网格、日期轴和甘特图。
-4. 用真实 Excel 样例完成导入、导出和 round-trip 验收。
-5. 在 WBS 闭环稳定后接入 RAID、决定、行动和周报。
+1. WBS 树与操作命令的进一步统一；安全支持编号及关联引用的同步改写后，再开放缩进与反缩进。
+2. 表格渲染性能和空白项目体验。
+3. 旧格式与其他 Excel 导入暂缓；若将来恢复，需先明确安全映射与验收规则。
 
-详细任务应拆解到代码、测试和验收证据，而不是只记录为页面名称。
+原始 Excel 模板在 [inputs/reference/WBS_Templete1.xlsx](inputs/reference/WBS_Templete1.xlsx)。样例计划在 `examples/development/project-plan.json`。

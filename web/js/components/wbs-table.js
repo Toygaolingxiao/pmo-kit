@@ -15,7 +15,7 @@ export function initColumnResizers(onResized) {
     { key: "--wbs-col-name", min: 140, max: 500 },
     { key: "--wbs-col-status", min: 70, max: 140 },
     { key: "--wbs-col-owner", min: 70, max: 180 },
-    { key: "--wbs-col-schedule", min: 400, max: 2000 },
+    { key: "--wbs-schedule-user-min", min: 400, max: 2000 },
   ];
 
   $$(".col-resizer").forEach((resizer) => {

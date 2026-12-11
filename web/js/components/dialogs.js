@@ -5,14 +5,39 @@
 
 import { $, $$, cleanText, dayNumber, isoDate, daysBetween, showToast, clone } from "../utils.js";
 import { canChangeWbsStatus } from "../ticket-fsm.js";
+import { assigneeChoices, assigneeOptionLabel } from "../masters.js";
 import { getJapanHolidays } from "../holidays.js";
 
 /**
  * 次の推奨タスクIDを生成します。
  */
 export function getNextTaskId(wbs) {
-  const numbers = wbs.map((task) => Number(task.id)).filter(Number.isFinite);
+  const numbers = wbs.filter((task) => /^\d+$/.test(task.id)).map((task) => Number(task.id)).filter(Number.isSafeInteger);
   return String(Math.max(0, ...numbers) + 1);
+}
+
+function fillPersonSelect(select, plan, actor, selected) {
+  const names = assigneeChoices(plan, actor, selected);
+  select.replaceChildren(...names.map((name) => {
+    const option = document.createElement("option");
+    option.value = name;
+    option.textContent = assigneeOptionLabel(plan, name);
+    return option;
+  }));
+  if (!names.length) return;
+  select.value = names.includes(selected) ? selected : names[0];
+}
+
+function fillStatusSelect(select, plan, currentStatus, isExisting) {
+  const statuses = plan?.masters?.statuses || [];
+  select.replaceChildren(...statuses.map((status) => {
+    const option = document.createElement("option");
+    option.value = status.id;
+    option.textContent = status.label;
+    option.disabled = isExisting && status.id !== currentStatus && !canChangeWbsStatus(currentStatus, status.id, statuses);
+    return option;
+  }));
+  if ([...select.options].some((option) => option.value === currentStatus)) select.value = currentStatus;
 }
 
 /**
@@ -23,18 +48,16 @@ export function openTaskEditDialog(state, taskId = null, defaults = null) {
   $("#dialogTitle").textContent = task ? "作業を編集" : "作業を追加";
   $("#taskId").value = task?.id || "";
   $("#taskIdInput").value = task?.id || defaults?.id || getNextTaskId(state.plan.wbs);
-  $("#taskLevel").value = task?.level ?? defaults?.level ?? 3;
+  $("#taskLevel").value = task?.level ?? defaults?.level ?? $("#taskIdInput").value.split(".").length;
   $("#taskName").value = task?.name || defaults?.name || "";
   $("#taskType").value = task?.type || defaults?.type || "task";
   const status = task?.status || defaults?.status || "todo";
-  $$("#taskStatus option").forEach((option) => {
-    option.disabled = Boolean(task) && option.value !== status && !canChangeWbsStatus(status, option.value);
-  });
-  $("#taskStatus").value = status;
-  $("#taskOwner").value = task?.owner || defaults?.owner || state.plan.meta.pm || "GAO";
+  fillStatusSelect($("#taskStatus"), state.plan, status, Boolean(task));
+  fillPersonSelect($("#taskOwner"), state.plan, state.actor, task?.owner || defaults?.owner || state.plan.meta.pm || "GAO");
   $("#taskSprint").value = task?.sprint || defaults?.sprint || "";
   $("#taskStart").value = task?.start || defaults?.start || state.plan.meta.planStart;
   $("#taskEnd").value = task?.end || defaults?.end || state.plan.meta.planStart;
+  $("#taskForecastEnd").value = task?.forecastEnd || defaults?.forecastEnd || "";
   $("#taskEffort").value = task?.effortDays ?? defaults?.effortDays ?? 1;
   $("#taskPct").value = task?.pct ?? defaults?.pct ?? 0;
   $("#taskActualStart").value = task?.actualStart || defaults?.actualStart || "";
@@ -42,6 +65,7 @@ export function openTaskEditDialog(state, taskId = null, defaults = null) {
   $("#taskActualEffort").value = task?.actualEffort ?? defaults?.actualEffort ?? 0;
   $("#taskDeliverable").value = task?.deliverable || defaults?.deliverable || "";
   $("#taskAcceptance").value = task?.acceptance || defaults?.acceptance || "";
+  $("#taskEvidence").value = task?.evidence || defaults?.evidence || "";
   $("#taskRelations").value = task?.relations?.map((relation) => `${relation.predecessorId}:${relation.type}:${relation.lagDays}`).join(", ") || task?.dependsOn?.join(", ") || "";
   $("#taskFormError").textContent = "";
   $("#taskDialog").showModal();
@@ -50,10 +74,11 @@ export function openTaskEditDialog(state, taskId = null, defaults = null) {
 /**
  * 定例会議ダイアログを開きます。
  */
+const WEEKDAY_VALUE = { mon: "1", tue: "2", wed: "3", thu: "4", fri: "5", sat: "6", sun: "0" };
+
 export function openMeetingDialog(state) {
   const meeting = state.plan.calendar?.regularMeetings?.[0] || {};
   $("#meetingName").value = meeting.name || "PMO 週次進捗定例";
-  $("#meetingDayOfWeek").value = meeting.dayOfWeek || "mon";
   $("#meetingFrequency").value = meeting.frequency || "weekly";
   $("#meetingInterval").value = meeting.interval || 1;
   $("#meetingStartDate").value = meeting.startDate || state.plan.meta.planStart;
@@ -66,7 +91,8 @@ export function openMeetingDialog(state) {
   $("#meetingAttendees").value = meeting.attendees || "PMO, 各チームリーダー";
   $("#meetingDescription").value = meeting.description || "進捗確認、課題・リスクの共有および意思決定の確認を行います。";
 
-  const weekdays = new Set(meeting.weekdays || [meeting.dayOfWeek || "mon"]);
+  const stored = meeting.weekdays?.length ? meeting.weekdays : [meeting.dayOfWeek || "1"];
+  const weekdays = new Set(stored.map((value) => WEEKDAY_VALUE[value] || String(value)));
   $$('input[name="meetingWeekday"]').forEach((input) => {
     input.checked = weekdays.has(input.value);
   });
@@ -94,14 +120,14 @@ export function syncMeetingCalculation() {
     const count = Math.max(1, Number($("#meetingCount").value) || 1);
     const endDayNum = dayNumber(startDate) + (count - 1) * stepDays;
     $("#meetingEndDate").value = isoDate(endDayNum);
-    $("#meetingCalcHint").textContent = `自動計算: 全 ${count} 回の開催（最終日: ${isoDate(endDayNum)}）`;
+    $("#meetingCalculationHint").textContent = `自動計算: 全 ${count} 回の開催（最終日: ${isoDate(endDayNum)}）`;
   } else {
     const endDate = $("#meetingEndDate").value;
     if (endDate && endDate >= startDate) {
       const diff = dayNumber(endDate) - dayNumber(startDate);
       const computedCount = Math.floor(diff / stepDays) + 1;
       $("#meetingCount").value = Math.max(1, computedCount);
-      $("#meetingCalcHint").textContent = `自動計算: 期間内に ${computedCount} 回開催予定`;
+      $("#meetingCalculationHint").textContent = `自動計算: 期間内に ${computedCount} 回開催予定`;
     }
   }
 }

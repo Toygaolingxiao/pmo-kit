@@ -1,0 +1,379 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import ExcelJS from "exceljs";
+import { getNextTaskId } from "./components/dialogs.js";
+import { importPlanBuffer, exportPlanBuffer, fillWorkbook, readWorkbook } from "./excel-io.js";
+import { findPlanDateError } from "./plan-check.js";
+import {
+  analyzeSchedule,
+  completionBlocked,
+  exposureScore,
+  freezeBaseline,
+  isOverdue,
+  slipDays,
+} from "./schedule.js";
+import { buildWeeklyReport } from "./weekly.js";
+import { assertWbsOrder, duplicateWbsTask, insertWbsTask, moveWbsTask, nextSiblingId } from "./wbs-operations.js";
+import { timelineGroupLabel, timelineGroups } from "./timeline-scale.js";
+import { dayNumber, isoDate } from "./utils.js";
+
+test("刻度は表示端を含み、週は月曜、月は暦月で区切る", () => {
+  const start = dayNumber("2024-02-28");
+  const weeks = timelineGroups(start, 7, "week");
+  assert.deepEqual(weeks.map((group) => [isoDate(group.start), group.days]), [["2024-02-28", 5], ["2024-03-04", 2]]);
+  assert.equal(timelineGroupLabel(weeks[0], "week"), "2/28 - 3/3");
+  const months = timelineGroups(start, 7, "month");
+  assert.deepEqual(months.map((group) => [isoDate(group.start), group.days]), [["2024-02-28", 2], ["2024-03-01", 5]]);
+  assert.equal(timelineGroupLabel(months[0], "month"), "2024年2月");
+  assert.equal(timelineGroups(start, 7, "day").length, 7);
+});
+
+test("WBS の複製は同じ親の末端作業に一意の番号を付ける", () => {
+  const wbs = [{ id: "1", level: 1 }, { id: "1.1", level: 2, name: "作業", relations: [] }, { id: "1.3", level: 2 }];
+  const result = duplicateWbsTask(wbs, "1.1");
+  assert.equal(result.id, "1.4");
+  assert.deepEqual(result.wbs.map((task) => task.id), ["1", "1.1", "1.4", "1.3"]);
+  assert.equal(result.wbs[2].name, "作業（複製）");
+  assert.notEqual(result.wbs[2].relations, wbs[1].relations);
+  assert.throws(() => duplicateWbsTask(wbs, "1"), /子作業/);
+  assert.equal(nextSiblingId([{ id: "6" }, { id: "6.9" }], "6"), "7");
+});
+
+test("WBS の移動は同階層の部分木を入れ替える", () => {
+  const wbs = ["1", "1.1", "1.1.1", "1.2", "1.2.1", "2"].map((id) => ({ id }));
+  const down = moveWbsTask(wbs, "1.1", 1);
+  assert.deepEqual(down.map((task) => task.id), ["1", "1.2", "1.2.1", "1.1", "1.1.1", "2"]);
+  assert.deepEqual(moveWbsTask(down, "1.1", -1), wbs);
+  assert.throws(() => moveWbsTask(wbs, "1.1", -1), /移動先/);
+  assert.throws(() => assertWbsOrder([{ id: "1" }, { id: "1.1" }, { id: "2" }, { id: "1.1.1" }]), /階層順序/);
+});
+
+test("子作業の追加は親の部分木の末尾に配置する", () => {
+  const wbs = ["1", "1.1", "1.1.1", "1.2", "2"].map((id) => ({ id }));
+  const result = insertWbsTask(wbs, { id: "1.1.2" });
+  assert.deepEqual(result.map((task) => task.id), ["1", "1.1", "1.1.1", "1.1.2", "1.2", "2"]);
+  assertWbsOrder(result);
+  assert.throws(() => insertWbsTask(wbs, { id: "4.1" }), /親作業/);
+});
+
+test("クリティカルパスは長い経路だけを選ぶ", () => {
+  const result = analyzeSchedule([
+    { id: "A", start: "2026-09-01", end: "2026-09-02" },
+    { id: "B", start: "2026-09-03", end: "2026-09-05", dependsOn: ["A"] },
+    { id: "C", start: "2026-09-03", end: "2026-09-03", dependsOn: ["A"] },
+  ]);
+  assert.equal(result.byId.B.critical, true);
+  assert.equal(result.byId.B.slack, 0);
+  assert.equal(result.byId.C.critical, false);
+  assert.equal(result.byId.C.slack, 2);
+  assert.equal(result.byId.A.critical, true);
+});
+
+test("循環依存はクリティカルにしない", () => {
+  const result = analyzeSchedule([
+    { id: "A", start: "2026-09-01", end: "2026-09-02", dependsOn: ["B"] },
+    { id: "B", start: "2026-09-03", end: "2026-09-04", dependsOn: ["A"] },
+  ]);
+  assert.equal(result.byId.A.cycle, true);
+  assert.equal(result.byId.A.critical, false);
+  assert.equal(result.byId.B.critical, false);
+});
+
+test("基線の終了日より後ろなら遅れ日数になる", () => {
+  const plan = { wbs: [{ id: "1", start: "2026-09-01", end: "2026-09-03", effortDays: 3 }] };
+  const baseline = freezeBaseline(plan, "2026-09-01T09:00:00", "GAO");
+  plan.wbs[0].end = "2026-09-06";
+  assert.equal(slipDays(plan.wbs[0].end, baseline.tasks[0].end), 3);
+  assert.equal(baseline.tasks[0].end, "2026-09-03");
+});
+
+test("露出と期限超過", () => {
+  assert.equal(exposureScore("高", "中"), 6);
+  assert.equal(exposureScore("未評価", "高"), null);
+  assert.equal(isOverdue("2026-09-01", "2026-09-14", "open"), true);
+  assert.equal(isOverdue("2026-09-01", "2026-09-14", "closed"), false);
+});
+
+test("受入条件があって証拠が空なら完了できない", () => {
+  assert.equal(completionBlocked({ acceptance: "レビュー済み", evidence: "" }), true);
+  assert.equal(completionBlocked({ acceptance: "レビュー済み", evidence: "議事録" }), false);
+  assert.equal(completionBlocked({ acceptance: "", evidence: "" }), false);
+});
+
+test("週次報告に遅延と未決を入れる", () => {
+  const markdown = buildWeeklyReport({
+    meta: { projectName: "サンプル", dataDate: "2026-09-14", planStart: "2026-09-01", planEnd: "2026-09-30", pm: "GAO" },
+    wbs: [{ id: "1", name: "設計", end: "2026-09-10", status: "in_progress", pct: 40, owner: "GAO" }],
+    raid: [{ title: "仕様未確定", dueDate: "2026-09-12", status: "open", impact: "高", likelihood: "高", owner: "GAO" }],
+    decisions: [{ question: "方式を決める", decider: "GAO", dueDate: "2026-09-13", status: "open" }],
+    tickets: [],
+    milestones: [],
+  }, "2026-09-14");
+  assert.match(markdown, /設計/);
+  assert.match(markdown, /算出/);
+  assert.match(markdown, /休日を除/);
+  assert.match(markdown, /仕様未確定/);
+  assert.match(markdown, /方式を決める/);
+});
+
+test("Excel 往復で課題と基線を落とさない", async () => {
+  const plan = {
+    meta: { projectName: "往復", projectCode: "RT", planStart: "2026-09-01", planEnd: "2026-09-30", dataDate: "2026-09-14", pm: "GAO" },
+    wbs: [{ id: "1", name: "作業", level: 1, type: "task", status: "todo", owner: "GAO", start: "2026-09-01", end: "2026-09-02", effortDays: 2, pct: 0, deliverable: "文書", evidence: "なし", relations: [] }],
+    tickets: [{ id: "T-01", title: "残す課題", status: "todo" }],
+    raid: [{ id: "R-01", type: "risk", title: "残すリスク", impact: "中", likelihood: "低", owner: "GAO", response: "見る", status: "open", dueDate: "2026-09-20", wbsId: "1" }],
+    decisions: [{ id: "D-01", question: "残す論点", status: "open", decider: "GAO" }],
+    baselines: [{ id: "BL-01", frozenAt: "2026-09-01T00:00:00", author: "GAO", tasks: [{ id: "1", start: "2026-09-01", end: "2026-09-02", effortDays: 2 }] }],
+    calendar: { weekendAutoHoliday: true, holidays: [{ date: "2026-09-21", name: "敬老の日" }], weeklyMeetings: [] },
+    masters: { people: [{ name: "GAO", group: "PMO" }], statuses: [] },
+  };
+  const buffer = await exportPlanBuffer(ExcelJS, plan);
+  const restored = await importPlanBuffer(ExcelJS, buffer, { tickets: [], raid: [], wbs: [] });
+  assert.equal(restored.tickets[0].title, "残す課題");
+  assert.equal(restored.raid[0].dueDate, "2026-09-20");
+  assert.equal(restored.decisions[0].question, "残す論点");
+  assert.equal(restored.baselines[0].id, "BL-01");
+  assert.equal(restored.calendar.holidays[0].date, "2026-09-21");
+  assert.equal(restored.wbs[0].evidence, "なし");
+});
+
+test("空の日付は取り込む前に場所つきで断る", () => {
+  const plan = {
+    meta: { planStart: "2026-09-01", planEnd: "2026-09-30", dataDate: "2026-09-14" },
+    wbs: [{ id: "2", name: "空欄", start: "", end: "2026-09-02" }],
+  };
+  assert.match(findPlanDateError(plan), /作業 2 の start が空です/);
+  assert.equal(findPlanDateError({
+    meta: { planStart: "2026-10-01", planEnd: "2026-10-31", dataDate: "2026-10-02" },
+    wbs: [{ id: "1", start: "2026-10-01", end: "2026-10-03" }],
+  }), null);
+});
+
+test("Excel のセル先頭が式になる文字は文字列にする", async () => {
+  const plan = {
+    meta: { projectName: "式", projectCode: "EQ", planStart: "2026-09-01", planEnd: "2026-09-30", dataDate: "2026-09-14", pm: "GAO" },
+    wbs: [{ id: "1", name: "=1+1", level: 1, type: "task", status: "todo", owner: "GAO", start: "2026-09-01", end: "2026-09-02", effortDays: 1, pct: 0 }],
+    tickets: [],
+    raid: [],
+    decisions: [],
+    baselines: [],
+    calendar: { holidays: [] },
+  };
+  const buffer = await exportPlanBuffer(ExcelJS, plan);
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer);
+  const cell = workbook.getWorksheet("WBS").getRow(2).getCell(2);
+  assert.equal(cell.formula, undefined);
+  assert.match(String(cell.value), /1\+1/);
+});
+
+test("表示シートの編集、追加、削除を非表示データと統合する", async () => {
+  const plan = {
+    meta: { projectName: "計画" }, tickets: [{ id: "T", extra: "保持" }],
+    wbs: [
+      { id: "A", name: "=旧", level: 1, start: "2026-01-01", end: "2026-01-02", dependsOn: ["X"], secret: { a: 1 } },
+      { id: "B", name: "削除", secret: 2 },
+    ],
+    raid: [{ id: "R", title: "旧", hidden: 3 }],
+    decisions: [{ id: "D", question: "旧", options: ["一", "二"], hidden: 4 }],
+    baselines: [
+      { id: "BL", frozenAt: "2026-01-01", extra: 5, tasks: [{ id: "A", start: "2026-01-01", end: "2026-01-02", effortDays: 1, extra: 6 }] },
+      { id: "EMPTY", frozenAt: "", tasks: [], extra: 7 },
+    ],
+  };
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(await exportPlanBuffer(ExcelJS, plan));
+  assert.deepEqual(readWorkbook(workbook, null), plan);
+  const wbs = workbook.getWorksheet("WBS");
+  wbs.getCell("A2").value = "A2";
+  wbs.getCell("B2").value = "+新";
+  wbs.getCell("R2").value = "Z:SS:2";
+  wbs.spliceRows(3, 1);
+  wbs.addRow(["C", "追加"]);
+  const raid = workbook.getWorksheet("RAID");
+  raid.getCell("C2").value = "新";
+  const decisions = workbook.getWorksheet("Decisions");
+  decisions.getCell("C2").value = "三 / 四";
+  const baselines = workbook.getWorksheet("Baselines");
+  baselines.getCell("F2").value = "2026-01-04";
+  const result = await importPlanBuffer(ExcelJS, await workbook.xlsx.writeBuffer(), null);
+  assert.equal(result.wbs.length, 2);
+  assert.equal(result.wbs[0].id, "A2");
+  assert.equal(result.wbs[0].name, "+新");
+  assert.deepEqual(result.wbs[0].secret, { a: 1 });
+  assert.deepEqual(result.wbs[0].relations, [{ predecessorId: "Z", type: "SS", lagDays: 2 }]);
+  assert.deepEqual(result.wbs[0].dependsOn, ["Z"]);
+  assert.equal(result.wbs[1].id, "C");
+  assert.deepEqual(result.tickets, plan.tickets);
+  assert.equal(result.raid[0].title, "新");
+  assert.equal(result.raid[0].hidden, 3);
+  assert.deepEqual(result.decisions[0].options, ["三", "四"]);
+  assert.equal(result.decisions[0].hidden, 4);
+  assert.equal(result.baselines[0].tasks[0].end, "2026-01-04");
+  assert.equal(result.baselines[0].tasks[0].extra, 6);
+  assert.equal(result.baselines[0].extra, 5);
+  assert.deepEqual(result.baselines[1], plan.baselines[1]);
+});
+
+test("欠落シートと列、長い JSON、式対策文字列をそのまま保持する", async () => {
+  const plan = { meta: { note: "x".repeat(29990) + "  " + "y".repeat(500) }, tickets: [{ id: "T" }],
+    wbs: [{ id: "1", name: "=1+1", owner: "'=元", dependsOn: ["A"], custom: 1 }], raid: [{ id: "R" }] };
+  const workbook = new ExcelJS.Workbook();
+  fillWorkbook(workbook, plan);
+  workbook.removeWorksheet(workbook.getWorksheet("RAID").id);
+  const sheet = workbook.getWorksheet("WBS");
+  sheet.getCell("F1").value = null;
+  assert.deepEqual(await importPlanBuffer(ExcelJS, await workbook.xlsx.writeBuffer(), null), plan);
+});
+
+test("数式セルはキャッシュ値を信用せず位置を示して拒否する", () => {
+  const workbook = new ExcelJS.Workbook();
+  fillWorkbook(workbook, { wbs: [{ id: "1", name: "旧" }] });
+  workbook.getWorksheet("WBS").getCell("B2").value = { formula: "1+1", result: "新" };
+  assert.throws(() => readWorkbook(workbook, null), /WBS の B2 に数式/);
+});
+
+test("pmo-kit の計画データを含まない Excel は取り込まない", () => {
+  const workbook = new ExcelJS.Workbook();
+  const wbs = workbook.addWorksheet("WBS");
+  wbs.addRow(["ID", "作業項目"]);
+  wbs.addRow(["1", "設計"]);
+  assert.throws(() => readWorkbook(workbook), /pmo-kit で出力した Excel のみ/);
+});
+
+test("各表の行削除と追加、基線タスクの非表示属性を保持する", () => {
+  const plan = {
+    wbs: [], raid: [{ id: "R1" }, { id: "R2" }],
+    decisions: [{ id: "D1" }, { id: "D2" }],
+    baselines: [{ id: "BL", frozenAt: "日時", tasks: [
+      { id: "A", start: "2026-01-01", author: "タスクの属性", baselineId: "隠し属性" },
+      { id: "B", start: "2026-01-02" },
+    ] }],
+  };
+  const workbook = new ExcelJS.Workbook();
+  fillWorkbook(workbook, plan);
+  for (const [name, id] of [["RAID", "R3"], ["Decisions", "D3"]]) {
+    const sheet = workbook.getWorksheet(name);
+    sheet.spliceRows(2, 1);
+    sheet.addRow([id, "追加"]);
+  }
+  const sheet = workbook.getWorksheet("Baselines");
+  sheet.getCell("E2").value = "2026-01-03";
+  sheet.spliceRows(3, 1);
+  sheet.addRow(["BL", "日時", "", "C", "2026-01-04"]);
+  const result = readWorkbook(workbook, null);
+  assert.deepEqual(result.raid.map((row) => row.id), ["R2", "R3"]);
+  assert.deepEqual(result.decisions.map((row) => row.id), ["D2", "D3"]);
+  assert.deepEqual(result.baselines[0].tasks.map((row) => row.id), ["A", "C"]);
+  assert.equal(result.baselines[0].tasks[0].author, "タスクの属性");
+  assert.equal(result.baselines[0].tasks[0].baselineId, "隠し属性");
+  assert.equal(result.baselines[0].tasks[0].start, "2026-01-03");
+  assert.equal("author" in result.baselines[0], false);
+});
+
+test("文字列の空白編集と分割境界の絵文字を保持する", async () => {
+  const plan = { meta: { note: "" }, wbs: [{ id: "1", name: "作業" }] };
+  plan.meta.note = "😀";
+  const prefix = JSON.stringify(plan).indexOf("😀");
+  plan.meta.note = "a".repeat(29999 - prefix) + "😀";
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(await exportPlanBuffer(ExcelJS, plan));
+  assert.deepEqual(readWorkbook(workbook, null), plan);
+  workbook.getWorksheet("WBS").getCell("B2").value = " 作業 ";
+  assert.equal(readWorkbook(workbook, null).wbs[0].name, " 作業 ");
+});
+
+test("壊れた非表示データを黙って捨てない", () => {
+  const workbook = new ExcelJS.Workbook();
+  fillWorkbook(workbook, { wbs: [] });
+  workbook.getWorksheet("PlanJson").getCell("A2").value = "{";
+  assert.throws(() => readWorkbook(workbook, null), /PlanJson の JSON/);
+});
+
+test("行識別情報を保持した ID の入れ替えと新規行を扱う", () => {
+  const plan = { wbs: [{ id: "A", name: "一", secret: 1 }, { id: "B", name: "二", secret: 2 }] };
+  const workbook = new ExcelJS.Workbook();
+  fillWorkbook(workbook, plan);
+  const sheet = workbook.getWorksheet("WBS");
+  sheet.getCell("A2").value = "B";
+  sheet.getCell("A3").value = "A";
+  const result = readWorkbook(workbook, null);
+  assert.deepEqual(result.wbs.map((item) => [item.id, item.secret]), [["B", 1], ["A", 2]]);
+  const second = new ExcelJS.Workbook();
+  fillWorkbook(second, plan);
+  const copied = second.getWorksheet("WBS");
+  const values = copied.getRow(2).values.slice();
+  values[1] = "C";
+  copied.insertRow(2, values);
+  assert.throws(() => readWorkbook(second), /行識別情報が不正または重複/);
+  copied.getCell(2, copied.getRow(1).values.indexOf("__pmo_row")).value = null;
+  const rows = readWorkbook(second).wbs;
+  assert.deepEqual(rows.map((item) => [item.id, item.secret]), [["C", undefined], ["A", 1], ["B", 2]]);
+});
+
+test("行識別列のない旧 Excel は編集内容にかかわらず拒否する", async () => {
+  const plan = { wbs: [
+    { id: "1", name: "一", checklistRef: "一の非表示項目", actualEffort: 37 },
+    { id: "2", name: "二", checklistRef: "二の非表示項目", actualEffort: 82 },
+    { id: "3", name: "三", checklistRef: "三の非表示項目" },
+  ] };
+  const make = async () => {
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(await exportPlanBuffer(ExcelJS, plan));
+    const sheet = workbook.getWorksheet("WBS");
+    sheet.spliceColumns(sheet.getRow(1).values.indexOf("__pmo_row"), 1);
+    return workbook;
+  };
+  for (const edit of [
+    () => {},
+    (sheet) => { sheet.getCell("A2").value = "4"; },
+    (sheet) => { sheet.getCell("A2").value = "4"; sheet.spliceRows(3, 1); sheet.addRow(["5", "追加"]); },
+    (sheet) => { sheet.getCell("A2").value = "2"; sheet.spliceRows(3, 1); sheet.addRow(["5", "追加"]); },
+    (sheet) => { sheet.getCell("A2").value = "2"; sheet.spliceRows(3, 1); },
+    (sheet) => { sheet.getCell("A2").value = "2"; sheet.getCell("A3").value = "1"; },
+    (sheet) => { sheet.getCell("A2").value = "2"; sheet.getCell("B2").value = "一を編集"; sheet.getCell("A3").value = "1"; sheet.getCell("B3").value = "二を編集"; },
+  ]) {
+    const workbook = await make();
+    edit(workbook.getWorksheet("WBS"));
+    await assert.rejects(importPlanBuffer(ExcelJS, await workbook.xlsx.writeBuffer()), /WBS に行識別列がありません/);
+  }
+});
+
+test("行識別情報の欠落、不正値、重複は取り込まない", () => {
+  const plan = { wbs: [{ id: "1", name: "一", actualEffort: 37 }, { id: "2", name: "二", actualEffort: 82 }] };
+  for (const edit of [
+    (sheet, column) => { sheet.getCell(2, column).value = null; },
+    (sheet, column) => { sheet.getCell(2, column).value = "invalid"; },
+    (sheet, column) => { sheet.getCell(2, column).value = "999"; },
+    (sheet, column) => { sheet.getCell(2, column).value = sheet.getCell(3, column).value; },
+  ]) {
+    const workbook = new ExcelJS.Workbook();
+    fillWorkbook(workbook, plan);
+    const sheet = workbook.getWorksheet("WBS");
+    edit(sheet, sheet.getRow(1).values.indexOf("__pmo_row"));
+    assert.throws(() => readWorkbook(workbook), /行識別情報が不正または重複/);
+  }
+});
+
+test("各表で行識別列の欠落を拒否する", () => {
+  const plan = {
+    wbs: [],
+    raid: [{ id: "R1", title: "一", hidden: 1 }, { id: "R2", title: "二", hidden: 2 }],
+    decisions: [{ id: "D1", question: "一", hidden: 1 }, { id: "D2", question: "二", hidden: 2 }],
+    baselines: [{ id: "BL", tasks: [{ id: "1", start: "2026-01-01", hidden: 1 }, { id: "2", start: "2026-01-02", hidden: 2 }] }],
+  };
+  for (const [name, idCell] of [["RAID", "A2"], ["Decisions", "A2"], ["Baselines", "D2"]]) {
+    const workbook = new ExcelJS.Workbook();
+    fillWorkbook(workbook, plan);
+    const sheet = workbook.getWorksheet(name);
+    sheet.spliceColumns(sheet.getRow(1).values.indexOf("__pmo_row"), 1);
+    sheet.getCell(idCell).value = "new";
+    assert.throws(() => readWorkbook(workbook), new RegExp(`${name} に行識別列がありません`));
+  }
+});
+
+
+test("次の作業番号は子作業の小数表記に影響されない", () => {
+  assert.equal(getNextTaskId([{ id: "1" }, { id: "6" }, { id: "6.9" }, { id: "6.10" }]), "7");
+  assert.equal(getNextTaskId([]), "1");
+});

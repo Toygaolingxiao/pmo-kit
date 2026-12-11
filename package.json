@@ -1,17 +1,18 @@
 {
   "name": "pmo-kit",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "private": true,
   "description": "Tiny consulting-grade PMO pack: project-plan.json → HTML / CSV / Mermaid / weekly status",
   "type": "module",
   "scripts": {
-    "serve": "node server.js",
-    "render": "node --import tsx src/render.ts",
-    "render:development": "node --import tsx src/render.ts --in examples/development/project-plan.json --out examples/development/out",
+    "build:domain": "tsc -p tsconfig.domain.json",
+    "serve": "npm run build:domain && node server.js",
+    "render": "npm run build:domain && node --import tsx src/render.ts",
+    "render:development": "npm run build:domain && node --import tsx src/render.ts --in examples/development/project-plan.json --out examples/development/out",
     "excel:export": "node --import tsx src/excel.ts",
     "excel:import": "node --import tsx src/excel.ts",
     "typecheck": "tsc --noEmit --module NodeNext --moduleResolution NodeNext --target ES2022 --allowImportingTsExtensions src/domain/project-control.ts src/domain/project-plan.ts src/render.ts src/excel.ts",
-    "test": "node --test web/js/ticket-fsm.test.js && node --import tsx --test tests/*.test.ts"
+    "test": "npm run build:domain && node --test web/js/ticket-fsm.test.js web/js/control.test.js web/js/gantt-calc.test.js && node --import tsx --test tests/*.test.ts src/domain/project-plan.test.ts src/domain/project-control.test.ts"
   },
   "engines": {
     "node": ">=20"

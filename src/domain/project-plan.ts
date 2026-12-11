@@ -67,6 +67,8 @@ export type WbsTask = ControlTask & {
   deliverable: string;
   acceptance?: string;
   checklistRef: string;
+  forecastEnd?: string;
+  evidence?: string;
 };
 
 export type DependencyRelation = {
@@ -75,7 +77,15 @@ export type DependencyRelation = {
   lagDays: number;
 };
 
+export const SCHEMA_VERSION = 1;
+
+export type PlanMasters = {
+  people: Array<{ name: string; group?: string }>;
+  statuses: Array<{ id: string; label: string; color: string; kind: string }>;
+};
+
 export type ProjectPlan = {
+  schemaVersion: number;
   meta: Record<string, string | string[]>;
   calendar?: ProjectCalendar;
   org?: {
@@ -101,16 +111,35 @@ export type ProjectPlan = {
     owner: string;
     response: string;
     status: PlanStatus;
+    dueDate?: string;
+    wbsId?: string;
+  }>;
+  decisions?: Array<{
+    id: string;
+    question: string;
+    options?: string | string[];
+    recommendation?: string;
+    decider?: string;
+    dueDate?: string;
+    decidedAt?: string;
+    status: string;
+    wbsId?: string;
+    note?: string;
+  }>;
+  baselines?: Array<{
+    id: string;
+    frozenAt: string;
+    author?: string;
+    tasks: Array<{ id: string; start: string; end: string; effortDays?: number }>;
   }>;
   tickets: Ticket[];
   wbs: WbsTask[];
+  masters?: PlanMasters;
   changeLog?: Array<{ version: string; date: string; author: string; note: string }>;
 };
 
-
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const REQUIRED_META = ["projectName", "planStart", "planEnd", "dataDate"];
-
 const PLAN_STATUSES = new Set([
   "done",
   "in_progress",
@@ -127,108 +156,87 @@ const RAID_TYPES = new Set(["risk", "assumption", "issue", "dependency", "decisi
 const RELATION_TYPES = new Set(["FS", "SS", "FF", "SF"]);
 
 function fail(path: string, message: string): never {
-  throw new Error(`Invalid project plan at ${path}: ${message}`);
+  throw new Error(`計画データの ${path} が不正です: ${message}`);
 }
 
 function record(value: unknown, path: string): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) fail(path, "expected an object");
+  if (!value || typeof value !== "object" || Array.isArray(value)) fail(path, "オブジェクトを指定してください");
   return value as Record<string, unknown>;
 }
 
 function stringValue(value: unknown, path: string): string {
-  if (typeof value !== "string" || value.length === 0) fail(path, "expected a non-empty string");
-  return value;
-}
-
-function textValue(value: unknown, path: string): string {
-  if (typeof value !== "string") fail(path, "expected a string");
-  return value;
-}
-
-function booleanValue(value: unknown, path: string, fallback: boolean): boolean {
-  if (value === undefined) return fallback;
-  if (typeof value !== "boolean") fail(path, "expected a boolean");
-  return value;
-}
-
-function finiteNumber(value: unknown, path: string): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) fail(path, "expected a finite number");
+  if (typeof value !== "string" || value.length === 0) fail(path, "空でない文字列を入力してください");
   return value;
 }
 
 function dateValue(value: unknown, path: string): string {
   const date = stringValue(value, path);
-  if (!DATE_PATTERN.test(date)) fail(path, "expected an ISO date in YYYY-MM-DD format");
-  // Date.parse は 2026-02-30 を 3 月へ繰り上げて受理してしまうため、
-  // 実在する暦日かどうかを往復で確認する。
-  const [year, month, day] = date.split("-").map(Number);
-  const parsed = new Date(Date.UTC(year, month - 1, day));
-  if (parsed.getUTCFullYear() !== year || parsed.getUTCMonth() !== month - 1 || parsed.getUTCDate() !== day) {
-    fail(path, "expected a real calendar date");
+  const parsed = DATE_PATTERN.test(date) ? new Date(`${date}T00:00:00Z`) : null;
+  if (!parsed || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
+    fail(path, "実在する日付を YYYY-MM-DD 形式で入力してください");
   }
   return date;
 }
 
-function statusValue(value: unknown, path: string): PlanStatus {
-  const status = stringValue(value, path);
-  if (!PLAN_STATUSES.has(status)) {
-    fail(path, `expected one of: ${[...PLAN_STATUSES].join(", ")}`);
-  }
-  return status as PlanStatus;
-}
-
-function arrayValue(value: unknown, path: string): unknown[] {
-  if (!Array.isArray(value)) fail(path, "expected an array");
+function finiteNumber(value: unknown, path: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) fail(path, "有限の数値を入力してください");
   return value;
 }
 
-function stringList(value: unknown, path: string): string[] {
-  return arrayValue(value, path).map((entry, entryIndex) => stringValue(entry, `${path}[${entryIndex}]`));
+function statusValue(value: unknown, path: string, allowed: Set<string> = PLAN_STATUSES): string {
+  const status = stringValue(value, path);
+  if (!allowed.has(status)) fail(path, `次のいずれかを指定してください: ${[...allowed].join(", ")}`);
+  return status;
 }
 
-function validateWbs(value: unknown, index: number): WbsTask {
+function arrayValue(value: unknown, path: string): unknown[] {
+  if (!Array.isArray(value)) fail(path, "配列を指定してください");
+  return value;
+}
+
+function validateWbs(value: unknown, index: number, statusKinds: Map<string, string>): WbsTask {
   const item = record(value, `wbs[${index}]`);
   const path = (field: string) => `wbs[${index}].${field}`;
   const id = stringValue(item.id, path("id"));
   const start = dateValue(item.start, path("start"));
   const end = dateValue(item.end, path("end"));
   if (Date.parse(`${end}T00:00:00Z`) < Date.parse(`${start}T00:00:00Z`)) {
-    fail(path("end"), "must not be before start");
+    fail(path("end"), "開始日以降の日付を入力してください");
   }
   const level = finiteNumber(item.level, path("level"));
-  if (!Number.isInteger(level) || level < 1 || level > 4) fail(path("level"), "expected an integer between 1 and 4");
-  if (level !== id.split(".").length) fail(path("level"), "must match the depth of the dotted id");
+  if (!Number.isInteger(level) || level < 1 || level > 4) fail(path("level"), "1 以上 4 以下の整数を入力してください");
+  if (level !== id.split(".").length) fail(path("level"), "WBS 番号の階層と一致させてください");
   const pct = finiteNumber(item.pct, path("pct"));
-  if (pct < 0 || pct > 100) fail(path("pct"), "expected 0-100");
+  if (pct < 0 || pct > 100) fail(path("pct"), "0 以上 100 以下の数値を入力してください");
   const effortDays = finiteNumber(item.effortDays, path("effortDays"));
-  if (effortDays < 0) fail(path("effortDays"), "expected a non-negative number");
-  const status = statusValue(item.status, path("status"));
-  if (status === "done" && pct !== 100) fail(path("pct"), "a done task must be at 100");
-  if (status !== "done" && pct === 100) fail(path("status"), "a task at 100 must be done");
-  if (status === "todo" && pct !== 0) fail(path("pct"), "a todo task must be at 0");
-  const actualStart = item.actualStart === undefined ? undefined : dateValue(item.actualStart, path("actualStart"));
-  const actualEnd = item.actualEnd === undefined ? undefined : dateValue(item.actualEnd, path("actualEnd"));
-  if (actualStart && actualEnd && Date.parse(`${actualEnd}T00:00:00Z`) < Date.parse(`${actualStart}T00:00:00Z`)) {
-    fail(path("actualEnd"), "must not be before actualStart");
+  if (effortDays < 0) {
+    fail(path("effortDays"), "0 以上の数値を入力してください");
   }
-  const actualEffort = item.actualEffort === undefined ? undefined : finiteNumber(item.actualEffort, path("actualEffort"));
-  if (actualEffort !== undefined && actualEffort < 0) fail(path("actualEffort"), "expected a non-negative number");
+  const status = statusValue(item.status, path("status"), new Set([...PLAN_STATUSES, ...statusKinds.keys()]));
+  const kind = statusKinds.get(status) || status;
+  if (kind === "done" && pct !== 100) fail(path("pct"), "完了した作業の進捗率は 100 にしてください");
+  if (kind !== "done" && pct === 100) fail(path("status"), "進捗率が 100 の作業は完了にしてください");
+  if (kind === "todo" && pct !== 0) fail(path("pct"), "未着手の作業の進捗率は 0 にしてください");
+  const actualStart = optionalDate(item.actualStart, path("actualStart"));
+  const actualEnd = optionalDate(item.actualEnd, path("actualEnd"));
+  if (actualStart && actualEnd && actualEnd < actualStart) {
+    fail(path("actualEnd"), "実績開始日以降の日付を入力してください");
+  }
+  const actualEffort = optionalNumber(item.actualEffort, path("actualEffort"));
+  if (actualEffort !== undefined && actualEffort < 0) fail(path("actualEffort"), "0 以上の数値を入力してください");
   return {
     id,
     name: stringValue(item.name, path("name")),
     nameJa: typeof item.nameJa === "string" ? item.nameJa : undefined,
     level,
     type: stringValue(item.type, path("type")),
-    status,
+    status: status as PlanStatus,
     pct,
-    owner: stringValue(item.owner, path("owner")),
+    owner: textValue(item.owner ?? "", path("owner")),
     sprint: typeof item.sprint === "string" ? item.sprint : "SP-1",
     start,
     end,
     effortDays,
-    actualStart,
-    actualEnd,
-    actualEffort,
     dependsOn: arrayValue(item.dependsOn ?? [], path("dependsOn")).map((dependency, dependencyIndex) =>
       stringValue(dependency, `${path("dependsOn")}[${dependencyIndex}]`),
     ),
@@ -236,151 +244,58 @@ function validateWbs(value: unknown, index: number): WbsTask {
       ? item.relations.map((relation, relationIndex) => {
         const entry = record(relation, `${path("relations")}[${relationIndex}]`);
         const relationType = stringValue(entry.type, `${path("relations")}[${relationIndex}].type`);
-        if (!RELATION_TYPES.has(relationType)) fail(`${path("relations")}[${relationIndex}].type`, "expected FS, SS, FF, or SF");
-        if (typeof entry.lagDays !== "number" || !Number.isInteger(entry.lagDays)) fail(`${path("relations")}[${relationIndex}].lagDays`, "expected an integer");
-        return { predecessorId: stringValue(entry.predecessorId, `${path("relations")}[${relationIndex}].predecessorId`), type: relationType as DependencyRelation["type"], lagDays: entry.lagDays };
+        if (!RELATION_TYPES.has(relationType)) fail(`${path("relations")}[${relationIndex}].type`, "FS、SS、FF、SF のいずれかを指定してください");
+        if (typeof entry.lagDays !== "number" || !Number.isInteger(entry.lagDays)) fail(`${path("relations")}[${relationIndex}].lagDays`, "整数を入力してください");
+        return { predecessorId: stringValue(entry.predecessorId, `${path("relations")}[${relationIndex}].predecessorId`), type: relationType as WbsTask["relations"] extends Array<infer R> ? R extends { type: infer T } ? T : never : never, lagDays: entry.lagDays };
       })
       : undefined,
-    deliverable: stringValue(item.deliverable, path("deliverable")),
+    deliverable: textValue(item.deliverable ?? "", path("deliverable")),
     acceptance: typeof item.acceptance === "string" ? item.acceptance : undefined,
     checklistRef: typeof item.checklistRef === "string" ? item.checklistRef : "",
+    forecastEnd: optionalDate(item.forecastEnd, path("forecastEnd")),
+    evidence: typeof item.evidence === "string" ? item.evidence : undefined,
+    actualStart: optionalDate(item.actualStart, path("actualStart")),
+    actualEnd: optionalDate(item.actualEnd, path("actualEnd")),
+    actualEffort: optionalNumber(item.actualEffort, path("actualEffort")),
   };
 }
 
-function validateMilestone(value: unknown, index: number): ProjectPlan["milestones"][number] {
-  const item = record(value, `milestones[${index}]`);
-  const path = (field: string) => `milestones[${index}].${field}`;
-  return {
-    id: stringValue(item.id, path("id")),
-    name: stringValue(item.name, path("name")),
-    date: dateValue(item.date, path("date")),
-    status: statusValue(item.status, path("status")),
-    exitCriteria: textValue(item.exitCriteria ?? "", path("exitCriteria")),
-  };
+function optionalDate(value: unknown, path: string): string | undefined {
+  if (value == null || value === "") return undefined;
+  return dateValue(value, path);
 }
 
-function validateSprint(value: unknown, index: number): ProjectPlan["sprints"][number] {
-  const item = record(value, `sprints[${index}]`);
-  const path = (field: string) => `sprints[${index}].${field}`;
-  const start = dateValue(item.start, path("start"));
-  const end = dateValue(item.end, path("end"));
-  if (Date.parse(`${end}T00:00:00Z`) < Date.parse(`${start}T00:00:00Z`)) {
-    fail(path("end"), "must not be before start");
-  }
-  return {
-    id: stringValue(item.id, path("id")),
-    name: stringValue(item.name, path("name")),
-    start,
-    end,
-    goal: textValue(item.goal ?? "", path("goal")),
-  };
-}
-
-function validateRole(value: unknown, index: number): ProjectPlan["roles"][number] {
-  const item = record(value, `roles[${index}]`);
-  const path = (field: string) => `roles[${index}].${field}`;
-  return {
-    id: stringValue(item.id, path("id")),
-    title: stringValue(item.title, path("title")),
-    person: stringValue(item.person, path("person")),
-    focus: textValue(item.focus ?? "", path("focus")),
-  };
-}
-
-function validateRaciRow(value: unknown, index: number): Record<string, string> {
-  const item = record(value, `raci[${index}]`);
-  const row: Record<string, string> = {};
-  for (const [key, entry] of Object.entries(item)) {
-    row[key] = textValue(entry, `raci[${index}].${key}`);
-  }
-  return row;
-}
-
-function validateRaid(value: unknown, index: number): ProjectPlan["raid"][number] {
-  const item = record(value, `raid[${index}]`);
-  const path = (field: string) => `raid[${index}].${field}`;
-  const type = stringValue(item.type, path("type"));
-  if (!RAID_TYPES.has(type.toLowerCase())) {
-    fail(path("type"), "expected risk, assumption, issue, dependency, or decision");
-  }
-  return {
-    id: stringValue(item.id, path("id")),
-    type,
-    title: stringValue(item.title, path("title")),
-    impact: stringValue(item.impact, path("impact")),
-    likelihood: stringValue(item.likelihood, path("likelihood")),
-    owner: stringValue(item.owner, path("owner")),
-    response: textValue(item.response ?? "", path("response")),
-    status: statusValue(item.status, path("status")),
-  };
-}
-
-function validateOrg(value: unknown): ProjectPlan["org"] {
-  if (value === undefined) return undefined;
-  const org = record(value, "org");
-  const sponsor = record(org.sponsor, "org.sponsor");
-  return {
-    sponsor: {
-      name: stringValue(sponsor.name, "org.sponsor.name"),
-      title: stringValue(sponsor.title, "org.sponsor.title"),
-      duties: stringList(sponsor.duties ?? [], "org.sponsor.duties"),
-    },
-    hats: arrayValue(org.hats ?? [], "org.hats").map((hat, hatIndex) => {
-      const entry = record(hat, `org.hats[${hatIndex}]`);
-      const hatPath = (field: string) => `org.hats[${hatIndex}].${field}`;
-      return {
-        id: stringValue(entry.id, hatPath("id")),
-        title: stringValue(entry.title, hatPath("title")),
-        person: stringValue(entry.person, hatPath("person")),
-        duties: stringList(entry.duties ?? [], hatPath("duties")),
-      };
-    }),
-  };
-}
-
-function validateCalendar(value: unknown): ProjectCalendar | undefined {
-  if (value === undefined) return undefined;
-  const calendar = record(value, "calendar");
-  if (calendar.weekendAutoHoliday !== undefined && typeof calendar.weekendAutoHoliday !== "boolean") {
-    fail("calendar.weekendAutoHoliday", "expected a boolean");
-  }
-  if (calendar.holidays !== undefined) {
-    arrayValue(calendar.holidays, "calendar.holidays").forEach((holiday, holidayIndex) => {
-      const entry = record(holiday, `calendar.holidays[${holidayIndex}]`);
-      dateValue(entry.date, `calendar.holidays[${holidayIndex}].date`);
-    });
-  }
-  return value as ProjectCalendar;
-}
-
-function validateChangeLog(value: unknown): ProjectPlan["changeLog"] {
-  if (value === undefined) return undefined;
-  return arrayValue(value, "changeLog").map((entry, entryIndex) => {
-    const item = record(entry, `changeLog[${entryIndex}]`);
-    const path = (field: string) => `changeLog[${entryIndex}].${field}`;
-    return {
-      version: stringValue(item.version, path("version")),
-      date: dateValue(item.date, path("date")),
-      author: stringValue(item.author, path("author")),
-      note: textValue(item.note ?? "", path("note")),
-    };
-  });
+function optionalNumber(value: unknown, path: string): number | undefined {
+  if (value == null || value === "") return undefined;
+  if (typeof value !== "number" || Number.isNaN(value)) fail(path, "数値を入力してください");
+  return value;
 }
 
 const TICKET_STATUSES = new Set(["todo", "in_progress", "resolved", "closed", "cancelled"]);
 const DUE_REQUEST_STATUSES = new Set(["pending", "approved", "rejected"]);
 
+function textValue(value: unknown, path: string): string {
+  if (typeof value !== "string") fail(path, "文字列を入力してください");
+  return value;
+}
+
+function booleanValue(value: unknown, path: string, fallback: boolean): boolean {
+  if (value === undefined) return fallback;
+  if (typeof value !== "boolean") fail(path, "真偽値を指定してください");
+  return value;
+}
+
 function validateTicket(value: unknown, index: number): Ticket {
   const item = record(value, `tickets[${index}]`);
   const path = (field: string) => `tickets[${index}].${field}`;
   const status = stringValue(item.status, path("status"));
-  if (!TICKET_STATUSES.has(status)) fail(path("status"), "expected todo, in_progress, resolved, closed, or cancelled");
+  if (!TICKET_STATUSES.has(status)) fail(path("status"), "todo、in_progress、resolved、closed、cancelled のいずれかを指定してください");
   const request = item.dueChangeRequest;
   let dueChangeRequest: Ticket["dueChangeRequest"] = null;
   if (request !== undefined && request !== null) {
     const entry = record(request, path("dueChangeRequest"));
     const requestStatus = stringValue(entry.status, `${path("dueChangeRequest")}.status`);
-    if (!DUE_REQUEST_STATUSES.has(requestStatus)) fail(`${path("dueChangeRequest")}.status`, "expected pending, approved, or rejected");
+    if (!DUE_REQUEST_STATUSES.has(requestStatus)) fail(`${path("dueChangeRequest")}.status`, "pending、approved、rejected のいずれかを指定してください");
     dueChangeRequest = {
       requestedDue: dateValue(entry.requestedDue, `${path("dueChangeRequest")}.requestedDue`),
       reason: stringValue(entry.reason, `${path("dueChangeRequest")}.reason`),
@@ -438,104 +353,286 @@ function validateTicket(value: unknown, index: number): Ticket {
   };
 }
 
-function assertUniqueIds(ids: string[], section: string): void {
+function assertUniqueIds(items: Array<{ id: string }>, section: string): void {
   const seen = new Set<string>();
-  ids.forEach((id, index) => {
-    if (seen.has(id)) fail(`${section}[${index}].id`, `duplicate id "${id}"`);
-    seen.add(id);
+  items.forEach((item, index) => {
+    if (seen.has(item.id)) fail(`${section}[${index}].id`, `ID「${item.id}」が重複しています`);
+    seen.add(item.id);
   });
+}
+
+function validateCalendar(value: unknown): ProjectCalendar | undefined {
+  if (value === undefined) return undefined;
+  const calendar = record(value, "calendar");
+  if (calendar.weekendAutoHoliday !== undefined && typeof calendar.weekendAutoHoliday !== "boolean") {
+    fail("calendar.weekendAutoHoliday", "真偽値を指定してください");
+  }
+  if (calendar.holidays !== undefined) {
+    arrayValue(calendar.holidays, "calendar.holidays").forEach((holiday, index) => {
+      dateValue(record(holiday, `calendar.holidays[${index}]`).date, `calendar.holidays[${index}].date`);
+    });
+  }
+  return calendar as ProjectCalendar;
+}
+
+function validateOrg(value: unknown): ProjectPlan["org"] {
+  if (value === undefined) return undefined;
+  const org = record(value, "org");
+  const sponsor = record(org.sponsor, "org.sponsor");
+  return {
+    sponsor: {
+      name: stringValue(sponsor.name, "org.sponsor.name"),
+      title: stringValue(sponsor.title, "org.sponsor.title"),
+      duties: arrayValue(sponsor.duties ?? [], "org.sponsor.duties").map((duty, index) =>
+        stringValue(duty, `org.sponsor.duties[${index}]`),
+      ),
+    },
+    hats: arrayValue(org.hats ?? [], "org.hats").map((value, index) => {
+      const hat = record(value, `org.hats[${index}]`);
+      return {
+        id: stringValue(hat.id, `org.hats[${index}].id`),
+        title: stringValue(hat.title, `org.hats[${index}].title`),
+        person: stringValue(hat.person, `org.hats[${index}].person`),
+        duties: arrayValue(hat.duties ?? [], `org.hats[${index}].duties`).map((duty, dutyIndex) =>
+          stringValue(duty, `org.hats[${index}].duties[${dutyIndex}]`),
+        ),
+      };
+    }),
+  };
+}
+
+function validateChangeLog(value: unknown): ProjectPlan["changeLog"] {
+  if (value === undefined) return undefined;
+  return arrayValue(value, "changeLog").map((entry, index) => {
+    const item = record(entry, `changeLog[${index}]`);
+    return {
+      version: stringValue(item.version, `changeLog[${index}].version`),
+      date: dateValue(item.date, `changeLog[${index}].date`),
+      author: stringValue(item.author, `changeLog[${index}].author`),
+      note: textValue(item.note ?? "", `changeLog[${index}].note`),
+    };
+  });
+}
+
+function validateMasters(value: unknown): { masters?: PlanMasters; statusKinds: Map<string, string> } {
+  const statusKinds = new Map<string, string>();
+  for (const status of PLAN_STATUSES) statusKinds.set(status, status);
+  if (value === undefined) return { statusKinds };
+  const masters = record(value, "masters");
+  const people = masters.people === undefined
+    ? []
+    : arrayValue(masters.people, "masters.people").map((person, index) => {
+      const item = record(person, `masters.people[${index}]`);
+      return {
+        name: stringValue(item.name, `masters.people[${index}].name`),
+        group: typeof item.group === "string" ? item.group : undefined,
+      };
+    });
+  const statuses = masters.statuses === undefined
+    ? []
+    : arrayValue(masters.statuses, "masters.statuses").map((status, index) => {
+      const item = record(status, `masters.statuses[${index}]`);
+      const id = stringValue(item.id, `masters.statuses[${index}].id`);
+      const kind = stringValue(item.kind, `masters.statuses[${index}].kind`);
+      if (!PLAN_STATUSES.has(kind)) fail(`masters.statuses[${index}].kind`, "対応する状態の意味を指定してください");
+      statusKinds.set(id, kind);
+      return {
+        id,
+        label: stringValue(item.label, `masters.statuses[${index}].label`),
+        color: stringValue(item.color, `masters.statuses[${index}].color`),
+        kind,
+      };
+    });
+  assertUniqueIds(statuses, "masters.statuses");
+  return { masters: { people, statuses }, statusKinds };
 }
 
 export function validateProjectPlan(input: unknown): ProjectPlan {
   const root = record(input, "$");
+  if (root.schemaVersion !== SCHEMA_VERSION) fail("schemaVersion", `${SCHEMA_VERSION} を指定してください`);
   const meta = record(root.meta, "meta") as Record<string, string | string[]>;
   for (const field of REQUIRED_META) {
     const value = meta[field];
-    if (typeof value !== "string" || value.length === 0) fail(`meta.${field}`, "expected a non-empty string");
+    if (typeof value !== "string" || value.length === 0) fail(`meta.${field}`, "空でない文字列を入力してください");
   }
   dateValue(meta.planStart, "meta.planStart");
   dateValue(meta.planEnd, "meta.planEnd");
   dateValue(meta.dataDate, "meta.dataDate");
   if (Date.parse(`${meta.planEnd}T00:00:00Z`) < Date.parse(`${meta.planStart}T00:00:00Z`)) {
-    fail("meta.planEnd", "must not be before meta.planStart");
+    fail("meta.planEnd", "計画開始日以降の日付を入力してください");
   }
-  if (meta.overallStatus !== undefined) {
-    const overall = meta.overallStatus;
-    if (typeof overall !== "string" || !OVERALL_STATUSES.has(overall)) {
-      fail("meta.overallStatus", "expected GREEN, AMBER, or RED");
-    }
+  if (meta.overallStatus !== undefined && (typeof meta.overallStatus !== "string" || !OVERALL_STATUSES.has(meta.overallStatus))) {
+    fail("meta.overallStatus", "GREEN、AMBER、RED のいずれかを指定してください");
   }
 
-  const milestones = arrayValue(root.milestones, "milestones").map(validateMilestone);
-  const sprints = arrayValue(root.sprints, "sprints").map(validateSprint);
-  const roles = arrayValue(root.roles, "roles").map(validateRole);
-  const raci = arrayValue(root.raci, "raci").map(validateRaciRow);
-  const raid = arrayValue(root.raid, "raid").map(validateRaid);
-  const tickets = root.tickets === undefined ? [] : arrayValue(root.tickets, "tickets").map(validateTicket);
-  const wbs = arrayValue(root.wbs, "wbs").map(validateWbs);
+  const { masters, statusKinds } = validateMasters(root.masters);
   const org = validateOrg(root.org);
-  const calendar = validateCalendar(root.calendar);
   const changeLog = validateChangeLog(root.changeLog);
+  const milestones = arrayValue(root.milestones, "milestones").map((value, index) => {
+    const item = record(value, `milestones[${index}]`);
+    const status = statusValue(item.status, `milestones[${index}].status`);
+    return {
+      id: stringValue(item.id, `milestones[${index}].id`),
+      name: stringValue(item.name, `milestones[${index}].name`),
+      date: dateValue(item.date, `milestones[${index}].date`),
+      status: status as PlanStatus,
+      exitCriteria: textValue(item.exitCriteria ?? "", `milestones[${index}].exitCriteria`),
+    };
+  });
+  const sprints = arrayValue(root.sprints, "sprints").map((value, index) => {
+    const item = record(value, `sprints[${index}]`);
+    const start = dateValue(item.start, `sprints[${index}].start`);
+    const end = dateValue(item.end, `sprints[${index}].end`);
+    if (end < start) fail(`sprints[${index}].end`, "開始日以降の日付を入力してください");
+    return {
+      id: stringValue(item.id, `sprints[${index}].id`),
+      name: stringValue(item.name, `sprints[${index}].name`),
+      start,
+      end,
+      goal: textValue(item.goal ?? "", `sprints[${index}].goal`),
+    };
+  });
+  const roles = arrayValue(root.roles, "roles").map((value, index) => {
+    const item = record(value, `roles[${index}]`);
+    return {
+      id: stringValue(item.id, `roles[${index}].id`),
+      title: stringValue(item.title, `roles[${index}].title`),
+      person: stringValue(item.person, `roles[${index}].person`),
+      focus: textValue(item.focus ?? "", `roles[${index}].focus`),
+    };
+  });
+  const raci = arrayValue(root.raci, "raci").map((value, index) => {
+    const item = record(value, `raci[${index}]`);
+    return Object.fromEntries(Object.entries(item).map(([key, entry]) => [key, textValue(entry, `raci[${index}].${key}`)]));
+  });
+  const raid = arrayValue(root.raid, "raid").map((value, index) => {
+    const item = record(value, `raid[${index}]`);
+    const type = stringValue(item.type, `raid[${index}].type`);
+    if (!RAID_TYPES.has(type.toLowerCase())) fail(`raid[${index}].type`, "risk、assumption、issue、dependency、decision のいずれかを指定してください");
+    const status = statusValue(item.status, `raid[${index}].status`);
+    const dueDate = optionalDate(item.dueDate, `raid[${index}].dueDate`);
+    return {
+      id: stringValue(item.id, `raid[${index}].id`),
+      type,
+      title: stringValue(item.title, `raid[${index}].title`),
+      impact: stringValue(item.impact, `raid[${index}].impact`),
+      likelihood: stringValue(item.likelihood, `raid[${index}].likelihood`),
+      owner: textValue(item.owner ?? "", `raid[${index}].owner`),
+      response: textValue(item.response ?? "", `raid[${index}].response`),
+      status: status as PlanStatus,
+      dueDate,
+      wbsId: typeof item.wbsId === "string" ? item.wbsId : undefined,
+    };
+  });
+  const decisions = root.decisions === undefined ? [] : arrayValue(root.decisions, "decisions").map((value, index) => {
+    const item = record(value, `decisions[${index}]`);
+    const dueDate = optionalDate(item.dueDate, `decisions[${index}].dueDate`);
+    const decidedAt = optionalDate(item.decidedAt, `decisions[${index}].decidedAt`);
+    let options: string | string[] | undefined;
+    if (typeof item.options === "string") {
+      options = item.options;
+    } else if (item.options !== undefined) {
+      options = arrayValue(item.options, `decisions[${index}].options`).map((option, optionIndex) =>
+        stringValue(option, `decisions[${index}].options[${optionIndex}]`),
+      );
+    }
+    return {
+      id: stringValue(item.id, `decisions[${index}].id`),
+      question: stringValue(item.question, `decisions[${index}].question`),
+      options,
+      recommendation: typeof item.recommendation === "string" ? item.recommendation : undefined,
+      decider: typeof item.decider === "string" ? item.decider : undefined,
+      dueDate,
+      decidedAt,
+      status: stringValue(item.status, `decisions[${index}].status`),
+      wbsId: typeof item.wbsId === "string" ? item.wbsId : undefined,
+      note: typeof item.note === "string" ? item.note : undefined,
+    };
+  });
+  const baselines = root.baselines === undefined ? [] : arrayValue(root.baselines, "baselines").map((value, index) => {
+    const item = record(value, `baselines[${index}]`);
+    return {
+      id: stringValue(item.id, `baselines[${index}].id`),
+      frozenAt: stringValue(item.frozenAt, `baselines[${index}].frozenAt`),
+      author: typeof item.author === "string" ? item.author : undefined,
+      tasks: arrayValue(item.tasks, `baselines[${index}].tasks`).map((taskValue, taskIndex) => {
+        const task = record(taskValue, `baselines[${index}].tasks[${taskIndex}]`);
+        const effortDays = task.effortDays === undefined
+          ? undefined
+          : finiteNumber(task.effortDays, `baselines[${index}].tasks[${taskIndex}].effortDays`);
+        if (effortDays !== undefined && effortDays < 0) {
+          fail(`baselines[${index}].tasks[${taskIndex}].effortDays`, "0 以上の数値を入力してください");
+        }
+        return {
+          id: stringValue(task.id, `baselines[${index}].tasks[${taskIndex}].id`),
+          start: dateValue(task.start, `baselines[${index}].tasks[${taskIndex}].start`),
+          end: dateValue(task.end, `baselines[${index}].tasks[${taskIndex}].end`),
+          effortDays,
+        };
+      }),
+    };
+  });
+  const tickets = root.tickets === undefined ? [] : arrayValue(root.tickets, "tickets").map(validateTicket);
+  const wbs = arrayValue(root.wbs, "wbs").map((value, index) => validateWbs(value, index, statusKinds));
+  const calendar = validateCalendar(root.calendar);
 
-  assertUniqueIds(wbs.map((task) => task.id), "wbs");
-  assertUniqueIds(milestones.map((milestone) => milestone.id), "milestones");
-  assertUniqueIds(sprints.map((sprint) => sprint.id), "sprints");
-  assertUniqueIds(roles.map((role) => role.id), "roles");
-  assertUniqueIds(raid.map((entry) => entry.id), "raid");
-  assertUniqueIds(tickets.map((ticket) => ticket.id), "tickets");
+  assertUniqueIds(wbs, "wbs");
+  assertUniqueIds(milestones, "milestones");
+  assertUniqueIds(sprints, "sprints");
+  assertUniqueIds(roles, "roles");
+  assertUniqueIds(raid, "raid");
+  assertUniqueIds(tickets, "tickets");
+  assertUniqueIds(decisions, "decisions");
+  assertUniqueIds(baselines, "baselines");
 
-  // ---- 参照整合性 -------------------------------------------------------
   const wbsIds = new Set(wbs.map((task) => task.id));
   const sprintIds = new Set(sprints.map((sprint) => sprint.id));
-  const people = new Set<string>([
+  const people = new Set([
     ...roles.map((role) => role.person),
     ...(org ? [org.sponsor.name, ...org.hats.map((hat) => hat.person)] : []),
+    ...(masters?.people.map((person) => person.name) ?? []),
   ]);
-  const rawWbs = arrayValue(root.wbs, "wbs");
-
   wbs.forEach((task, index) => {
     const parentId = task.id.split(".").slice(0, -1).join(".");
-    if (parentId && !wbsIds.has(parentId)) {
-      fail(`wbs[${index}].id`, `parent task "${parentId}" does not exist`);
+    if (parentId && !wbsIds.has(parentId)) fail(`wbs[${index}].id`, `親作業「${parentId}」が存在しません`);
+    if (sprintIds.size && task.sprint && !sprintIds.has(task.sprint)) {
+      fail(`wbs[${index}].sprint`, `作業サイクル「${task.sprint}」が存在しません`);
+    }
+    if (people.size && !people.has(task.owner)) {
+      fail(`wbs[${index}].owner`, `担当者「${task.owner}」が役割、組織、マスタに登録されていません`);
     }
     task.dependsOn.forEach((dependency, dependencyIndex) => {
-      if (dependency === task.id) fail(`wbs[${index}].dependsOn[${dependencyIndex}]`, "a task cannot depend on itself");
-      if (!wbsIds.has(dependency)) fail(`wbs[${index}].dependsOn[${dependencyIndex}]`, `unknown task id "${dependency}"`);
+      if (dependency === task.id) fail(`wbs[${index}].dependsOn[${dependencyIndex}]`, "作業自身を依存先に指定できません");
+      if (!wbsIds.has(dependency)) fail(`wbs[${index}].dependsOn[${dependencyIndex}]`, `参照先の作業「${dependency}」が存在しません`);
     });
     (task.relations ?? []).forEach((relation, relationIndex) => {
-      if (relation.predecessorId === task.id) fail(`wbs[${index}].relations[${relationIndex}].predecessorId`, "a task cannot depend on itself");
+      if (relation.predecessorId === task.id) {
+        fail(`wbs[${index}].relations[${relationIndex}].predecessorId`, "作業自身を依存先に指定できません");
+      }
       if (!wbsIds.has(relation.predecessorId)) {
-        fail(`wbs[${index}].relations[${relationIndex}].predecessorId`, `unknown task id "${relation.predecessorId}"`);
+        fail(`wbs[${index}].relations[${relationIndex}].predecessorId`, `参照先の作業「${relation.predecessorId}」が存在しません`);
       }
     });
-    const rawSprint = record(rawWbs[index], `wbs[${index}]`).sprint;
-    if (typeof rawSprint === "string" && rawSprint.length > 0 && sprintIds.size > 0 && !sprintIds.has(rawSprint)) {
-      fail(`wbs[${index}].sprint`, `unknown sprint id "${rawSprint}"`);
-    }
-    if (people.size > 0 && !people.has(task.owner)) {
-      fail(`wbs[${index}].owner`, `owner "${task.owner}" is not listed in roles or org`);
-    }
   });
-
   tickets.forEach((ticket, index) => {
-    if (ticket.wbsId && !wbsIds.has(ticket.wbsId)) {
-      fail(`tickets[${index}].wbsId`, `unknown task id "${ticket.wbsId}"`);
-    }
+    if (ticket.wbsId && !wbsIds.has(ticket.wbsId)) fail(`tickets[${index}].wbsId`, `参照先の作業「${ticket.wbsId}」が存在しません`);
+  });
+  raid.forEach((item, index) => {
+    if (item.wbsId && !wbsIds.has(item.wbsId)) fail(`raid[${index}].wbsId`, `参照先の作業「${item.wbsId}」が存在しません`);
+  });
+  decisions.forEach((item, index) => {
+    if (item.wbsId && !wbsIds.has(item.wbsId)) fail(`decisions[${index}].wbsId`, `参照先の作業「${item.wbsId}」が存在しません`);
   });
 
-  // ---- 依存サイクル検出 --------------------------------------------------
-  const edges = new Map<string, string[]>();
-  for (const task of wbs) {
-    edges.set(task.id, [
-      ...task.dependsOn,
-      ...(task.relations ?? []).map((relation) => relation.predecessorId),
-    ]);
-  }
+  const edges = new Map(wbs.map((task) => [task.id, [
+    ...task.dependsOn,
+    ...(task.relations ?? []).map((relation) => relation.predecessorId),
+  ]]));
   const marks = new Map<string, "visiting" | "done">();
   const visit = (id: string, trail: string[]): void => {
     const mark = marks.get(id);
     if (mark === "done") return;
-    if (mark === "visiting") fail("wbs", `dependency cycle detected: ${[...trail, id].join(" -> ")}`);
+    if (mark === "visiting") fail("wbs", `依存関係が循環しています: ${[...trail, id].join(" -> ")}`);
     marks.set(id, "visiting");
     for (const next of edges.get(id) ?? []) visit(next, [...trail, id]);
     marks.set(id, "done");
@@ -544,6 +641,7 @@ export function validateProjectPlan(input: unknown): ProjectPlan {
 
   return {
     ...(root as unknown as ProjectPlan),
+    schemaVersion: SCHEMA_VERSION,
     meta,
     calendar,
     org,
@@ -554,6 +652,38 @@ export function validateProjectPlan(input: unknown): ProjectPlan {
     raid,
     tickets,
     wbs,
+    masters,
+    decisions,
+    baselines,
     changeLog,
+  };
+}
+
+const OPTIONAL_LISTS = ["milestones", "sprints", "roles", "raci", "raid", "tickets", "decisions", "baselines", "changeLog"] as const;
+
+export function migrateProjectPlan(input: unknown): { plan: unknown; migrated: boolean } {
+  const root = record(input, "$");
+  const version = root.schemaVersion === undefined ? 0 : root.schemaVersion;
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 0) {
+    fail("schemaVersion", "0 以上の整数を入力してください");
+  }
+  if (version > SCHEMA_VERSION) fail("schemaVersion", `このファイルは本ツールの対応形式（${SCHEMA_VERSION}）より新しい形式です`);
+  if (version === SCHEMA_VERSION) return { plan: input, migrated: false };
+  const plan = structuredClone(root);
+  for (const key of OPTIONAL_LISTS) {
+    if (plan[key] === undefined) plan[key] = [];
+  }
+  if (plan.calendar === undefined) plan.calendar = { weekendAutoHoliday: true, holidays: [] };
+  plan.schemaVersion = SCHEMA_VERSION;
+  return { plan, migrated: true };
+}
+
+export function prepareProjectPlan(input: unknown): { plan: ProjectPlan; migrated: boolean; before: unknown } {
+  const before = structuredClone(input);
+  const migrated = migrateProjectPlan(before);
+  return {
+    plan: validateProjectPlan(migrated.plan),
+    migrated: migrated.migrated,
+    before,
   };
 }

@@ -1,0 +1,221 @@
+{
+  "schemaVersion": 1,
+  "meta": {
+    "projectCode": "DEMO-SALES-2026",
+    "projectName": "社内営業・受注業務基盤の刷新",
+    "pm": "佐藤真理",
+    "planStart": "2026-09-01",
+    "planEnd": "2027-02-26",
+    "dataDate": "2026-12-11",
+    "baseline": "初版基準計画（2026-09-01）",
+    "overallStatus": "AMBER",
+    "dataNote": "本計画は製品デモ用の架空プロジェクトデータであり、実在のプロジェクトを表すものではありません。"
+  },
+  "calendar": {
+    "weekendAutoHoliday": true,
+    "holidays": [
+      { "date": "2026-09-21", "name": "敬老の日" },
+      { "date": "2026-09-22", "name": "国民の休日" },
+      { "date": "2026-09-23", "name": "秋分の日" },
+      { "date": "2026-10-12", "name": "スポーツの日" },
+      { "date": "2026-11-03", "name": "文化の日" },
+      { "date": "2026-11-23", "name": "勤労感謝の日" },
+      { "date": "2027-01-01", "name": "元日" },
+      { "date": "2027-01-11", "name": "成人の日" },
+      { "date": "2027-02-11", "name": "建国記念の日" },
+      { "date": "2027-02-23", "name": "天皇誕生日" }
+    ],
+    "regularMeetings": [
+      {
+        "name": "プロジェクト週次進捗確認",
+        "dayOfWeek": "5",
+        "frequency": "weekly",
+        "interval": 1,
+        "startDate": "2026-09-04",
+        "endDate": "2027-02-26",
+        "endMode": "date",
+        "count": 26,
+        "startTime": "10:00",
+        "endTime": "10:45",
+        "location": "オンライン会議",
+        "attendees": "佐藤真理、田中健、鈴木彩、高橋亮、伊藤直子",
+        "description": "進捗、課題、依存関係および次週の作業を確認する。"
+      }
+    ]
+  },
+  "wbs": [
+    { "id": "1", "name": "立ち上げ・要件定義", "level": 1, "type": "phase", "status": "done", "pct": 100, "owner": "佐藤真理", "start": "2026-09-01", "end": "2026-10-09", "effortDays": 28, "dependsOn": [], "deliverable": "承認済みのプロジェクト計画と要件定義書", "acceptance": "対象業務、関係者、対象範囲、受入条件が承認されている。" },
+    { "id": "1.1", "name": "立ち上げと運営体制", "level": 2, "type": "workstream", "status": "done", "pct": 100, "owner": "佐藤真理", "start": "2026-09-01", "end": "2026-09-11", "effortDays": 7, "dependsOn": [], "deliverable": "プロジェクト憲章、体制表、初期計画", "acceptance": "責任者と会議体、初期スコープが関係者に共有されている。" },
+    { "id": "1.1.1", "name": "目的・対象範囲と成功指標の合意", "level": 3, "type": "task", "status": "done", "pct": 100, "owner": "佐藤真理", "start": "2026-09-01", "end": "2026-09-03", "effortDays": 2, "dependsOn": [], "deliverable": "プロジェクト憲章", "acceptance": "目的、対象範囲、成功指標、対象外が明記されている。", "actualStart": "2026-09-01", "actualEnd": "2026-09-03", "actualEffort": 2, "evidence": "関係者レビュー済み憲章" },
+    { "id": "1.1.2", "name": "責任分担と会議体の設定", "level": 3, "type": "task", "status": "done", "pct": 100, "owner": "佐藤真理", "start": "2026-09-04", "end": "2026-09-08", "effortDays": 3, "dependsOn": ["1.1.1"], "deliverable": "役割分担表と会議運営ルール", "acceptance": "意思決定者、担当者、定例会議の頻度が合意されている。", "actualStart": "2026-09-04", "actualEnd": "2026-09-07", "actualEffort": 2, "evidence": "承認済み役割分担表" },
+    { "id": "1.1.3", "name": "キックオフと初版基準計画の共有", "level": 3, "type": "task", "status": "done", "pct": 100, "owner": "佐藤真理", "start": "2026-09-09", "end": "2026-09-11", "effortDays": 2, "dependsOn": ["1.1.2"], "deliverable": "キックオフ議事録と初版基準計画", "acceptance": "全体日程、主要マイルストーン、変更管理方法が共有されている。", "actualStart": "2026-09-09", "actualEnd": "2026-09-10", "actualEffort": 2, "evidence": "キックオフ議事録" },
+    { "id": "1.2", "name": "現状把握と業務要件", "level": 2, "type": "workstream", "status": "done", "pct": 100, "owner": "田中健", "start": "2026-09-08", "end": "2026-10-09", "effortDays": 21, "dependsOn": [], "deliverable": "現状業務フロー、要件一覧、受入基準", "acceptance": "営業から受注確定までの例外を含む業務要件が承認されている。" },
+    { "id": "1.2.1", "name": "現行営業・受注業務の可視化", "level": 3, "type": "task", "status": "done", "pct": 100, "owner": "田中健", "start": "2026-09-08", "end": "2026-09-17", "effortDays": 7, "dependsOn": ["1.1.1"], "deliverable": "現行業務フローと課題一覧", "acceptance": "部門間の引継ぎ、手作業、例外処理が業務担当者に確認されている。", "actualStart": "2026-09-08", "actualEnd": "2026-09-17", "actualEffort": 7, "evidence": "営業・受注担当者レビュー記録" },
+    { "id": "1.2.2", "name": "利用者ヒアリングと機能・非機能要件整理", "level": 3, "type": "task", "status": "done", "pct": 100, "owner": "田中健", "start": "2026-09-18", "end": "2026-10-02", "effortDays": 8, "dependsOn": ["1.2.1"], "deliverable": "要件一覧と優先順位", "acceptance": "利用者、承認者、運用担当の要件と優先順位が記録されている。", "actualStart": "2026-09-18", "actualEnd": "2026-10-05", "actualEffort": 9, "evidence": "要件レビュー記録（確認に伴い2営業日延伸）" },
+    { "id": "1.2.3", "name": "業務要件・受入条件の承認", "level": 3, "type": "task", "status": "done", "pct": 100, "owner": "佐藤真理", "start": "2026-10-06", "end": "2026-10-09", "effortDays": 4, "dependsOn": ["1.2.2"], "deliverable": "承認済み要件定義書", "acceptance": "要求ごとの優先度、受入条件、責任者が確定している。", "actualStart": "2026-10-06", "actualEnd": "2026-10-09", "actualEffort": 4, "evidence": "業務責任者の承認記録" },
+
+    { "id": "2", "name": "業務・システム設計", "level": 1, "type": "phase", "status": "done", "pct": 100, "owner": "高橋亮", "start": "2026-10-05", "end": "2026-11-20", "effortDays": 40, "dependsOn": [], "deliverable": "承認済みの基本設計・詳細設計", "acceptance": "機能、データ、連携、権限の設計レビューが完了している。" },
+    { "id": "2.1", "name": "業務・アプリケーション・基盤の基本設計", "level": 2, "type": "workstream", "status": "done", "pct": 100, "owner": "高橋亮", "start": "2026-10-05", "end": "2026-11-12", "effortDays": 22, "dependsOn": [], "deliverable": "業務・アプリケーション・基盤の基本設計書", "acceptance": "要件との対応関係と運用・セキュリティ方針が確認されている。" },
+    { "id": "2.1.1", "name": "業務機能とアプリケーション構成の設計", "level": 3, "type": "task", "status": "done", "pct": 100, "owner": "高橋亮", "start": "2026-10-05", "end": "2026-10-16", "effortDays": 9, "dependsOn": ["1.2.2"], "deliverable": "機能構成図と業務機能設計", "acceptance": "主要ユースケースと業務要件の対応が追跡できる。", "actualStart": "2026-10-05", "actualEnd": "2026-10-15", "actualEffort": 8, "evidence": "設計レビュー記録" },
+    { "id": "2.1.2", "name": "認証・権限と実行基盤の設計", "level": 3, "type": "task", "status": "done", "pct": 100, "owner": "高橋亮", "start": "2026-10-19", "end": "2026-11-06", "effortDays": 13, "dependsOn": ["2.1.1"], "deliverable": "基盤・認証・権限設計書", "acceptance": "利用者区分、権限境界、監視・バックアップ方針が定義されている。", "actualStart": "2026-10-19", "actualEnd": "2026-11-09", "actualEffort": 15, "evidence": "セキュリティ確認記録（追加確認で1営業日延伸）" },
+    { "id": "2.1.3", "name": "基本設計レビューと方式決定", "level": 3, "type": "task", "status": "done", "pct": 100, "owner": "佐藤真理", "start": "2026-11-09", "end": "2026-11-12", "effortDays": 3, "dependsOn": ["2.1.2"], "deliverable": "基本設計レビュー記録", "acceptance": "未決事項に担当者と期限が設定され、設計方針が承認されている。", "actualStart": "2026-11-10", "actualEnd": "2026-11-12", "actualEffort": 3, "evidence": "設計審査議事録" },
+    { "id": "2.2", "name": "画面・データ・外部連携の詳細設計", "level": 2, "type": "workstream", "status": "done", "pct": 100, "owner": "鈴木彩", "start": "2026-10-19", "end": "2026-11-20", "effortDays": 23, "dependsOn": [], "deliverable": "画面・データ・連携の詳細設計書", "acceptance": "開発とテストで利用できる設計粒度でレビュー済みである。" },
+    { "id": "2.2.1", "name": "画面遷移と利用者操作の設計", "level": 3, "type": "task", "status": "done", "pct": 100, "owner": "鈴木彩", "start": "2026-10-19", "end": "2026-10-30", "effortDays": 9, "dependsOn": ["2.1.1"], "deliverable": "画面一覧、画面遷移図、操作仕様", "acceptance": "主要業務シナリオを画面遷移で実行できることが確認されている。", "actualStart": "2026-10-19", "actualEnd": "2026-10-29", "actualEffort": 8, "evidence": "利用者レビュー済み画面仕様" },
+    { "id": "2.2.2", "name": "顧客・案件・受注データモデルの設計", "level": 3, "type": "task", "status": "done", "pct": 100, "owner": "鈴木彩", "start": "2026-11-02", "end": "2026-11-17", "effortDays": 11, "dependsOn": ["2.2.1"], "deliverable": "論理データモデルと項目定義", "acceptance": "必須項目、履歴、データ品質ルールが定義されている。", "actualStart": "2026-11-02", "actualEnd": "2026-11-17", "actualEffort": 11, "evidence": "データ設計レビュー記録" },
+    { "id": "2.2.3", "name": "外部連携仕様と詳細設計の承認", "level": 3, "type": "task", "status": "done", "pct": 100, "owner": "高橋亮", "start": "2026-11-18", "end": "2026-11-20", "effortDays": 3, "dependsOn": ["2.2.2"], "deliverable": "外部連携仕様書と承認記録", "acceptance": "連携項目、エラー時の扱い、再送方法が合意されている。", "actualStart": "2026-11-18", "actualEnd": "2026-11-20", "actualEffort": 3, "evidence": "連携先レビュー記録" },
+
+    { "id": "3", "name": "開発・システム連携", "level": 1, "type": "phase", "status": "in_progress", "pct": 58, "owner": "高橋亮", "start": "2026-11-02", "end": "2027-01-29", "effortDays": 78, "dependsOn": [], "deliverable": "営業・受注業務基盤と連携機能", "acceptance": "主要機能が結合環境で動作し、テスト可能な状態である。" },
+    { "id": "3.1", "name": "営業・受注コア機能の開発", "level": 2, "type": "workstream", "status": "in_progress", "pct": 62, "owner": "鈴木彩", "start": "2026-11-02", "end": "2027-01-08", "effortDays": 41, "dependsOn": [], "deliverable": "顧客・案件・見積・受注の業務機能", "acceptance": "要件に定めた主要シナリオを権限別に実行できる。" },
+    { "id": "3.1.1", "name": "顧客・営業案件管理機能の開発", "level": 3, "type": "task", "status": "done", "pct": 100, "owner": "鈴木彩", "start": "2026-11-02", "end": "2026-11-27", "effortDays": 18, "dependsOn": ["2.1.1"], "deliverable": "顧客・営業案件管理機能", "acceptance": "登録、検索、更新、担当変更の受入シナリオが通る。", "actualStart": "2026-11-02", "actualEnd": "2026-11-30", "actualEffort": 20, "evidence": "機能レビュー記録（仕上げに1営業日延伸）" },
+    { "id": "3.1.2", "name": "見積承認ワークフローの開発", "level": 3, "type": "task", "status": "in_progress", "pct": 65, "owner": "鈴木彩", "start": "2026-12-01", "end": "2026-12-18", "effortDays": 14, "dependsOn": ["3.1.1", "2.2.3"], "deliverable": "見積作成・承認・差戻し機能", "acceptance": "金額条件に応じた承認経路と監査履歴が確認できる。", "actualStart": "2026-12-01", "actualEffort": 9, "forecastEnd": "2026-12-22" },
+    { "id": "3.1.3", "name": "受注登録と受注確定後処理の開発", "level": 3, "type": "task", "status": "todo", "pct": 0, "owner": "鈴木彩", "start": "2026-12-21", "end": "2027-01-08", "effortDays": 11, "dependsOn": ["3.1.2"], "deliverable": "受注登録・確定後処理機能", "acceptance": "承認済み見積から受注へ移行し、変更履歴を追跡できる。" },
+    { "id": "3.2", "name": "外部連携と結合環境", "level": 2, "type": "workstream", "status": "in_progress", "pct": 46, "owner": "高橋亮", "start": "2026-11-24", "end": "2027-01-29", "effortDays": 37, "dependsOn": [], "deliverable": "会計連携、認証連携、結合環境", "acceptance": "連携成功・失敗時の双方でデータ整合性と運用手順が確認されている。" },
+    { "id": "3.2.1", "name": "会計システム向け受注データ連携", "level": 3, "type": "task", "status": "in_progress", "pct": 55, "owner": "高橋亮", "start": "2026-11-24", "end": "2026-12-18", "effortDays": 18, "dependsOn": ["2.2.3"], "deliverable": "会計連携 API と送受信ログ", "acceptance": "受注データの重複防止、エラー記録、再送が確認できる。", "actualStart": "2026-11-24", "actualEffort": 12, "forecastEnd": "2026-12-24" },
+    { "id": "3.2.2", "name": "社内認証・利用者権限の連携", "level": 3, "type": "task", "status": "todo", "pct": 0, "owner": "高橋亮", "start": "2026-12-21", "end": "2027-01-08", "effortDays": 13, "dependsOn": ["3.2.1", "2.1.2"], "deliverable": "社内認証とロール連携", "acceptance": "利用者の認証と役割別アクセス制御が設計どおり動作する。" },
+    { "id": "3.2.3", "name": "結合環境・監視設定と連携動作確認", "level": 3, "type": "task", "status": "todo", "pct": 0, "owner": "高橋亮", "start": "2027-01-12", "end": "2027-01-29", "effortDays": 10, "dependsOn": ["3.2.2"], "deliverable": "結合テスト環境と監視設定", "acceptance": "リリース候補版を使い、監視とログ採取を含む結合試験を開始できる。" },
+
+    { "id": "4", "name": "テスト・品質確認", "level": 1, "type": "phase", "status": "in_progress", "pct": 17, "owner": "伊藤直子", "start": "2026-12-07", "end": "2027-02-16", "effortDays": 39, "dependsOn": [], "deliverable": "テスト結果、受入判定、品質確認記録", "acceptance": "重大障害が解消され、業務責任者が受入可否を判断できる。" },
+    { "id": "4.1", "name": "テスト計画・シナリオ・データ準備", "level": 2, "type": "workstream", "status": "in_progress", "pct": 35, "owner": "伊藤直子", "start": "2026-12-07", "end": "2027-01-08", "effortDays": 16, "dependsOn": [], "deliverable": "テスト計画、シナリオ、テストデータ", "acceptance": "要件・受入条件を網羅し、再現可能なテスト準備ができている。" },
+    { "id": "4.1.1", "name": "テスト方針と品質判定基準の作成", "level": 3, "type": "task", "status": "done", "pct": 100, "owner": "伊藤直子", "start": "2026-12-07", "end": "2026-12-09", "effortDays": 3, "dependsOn": ["2.2.3"], "deliverable": "テスト方針書と品質判定基準", "acceptance": "重大度、終了条件、障害報告方法が合意されている。", "actualStart": "2026-12-07", "actualEnd": "2026-12-09", "actualEffort": 3, "evidence": "品質責任者レビュー済み方針書" },
+    { "id": "4.1.2", "name": "業務シナリオとテストケースの設計", "level": 3, "type": "task", "status": "in_progress", "pct": 35, "owner": "伊藤直子", "start": "2026-12-10", "end": "2026-12-24", "effortDays": 8, "dependsOn": ["4.1.1"], "deliverable": "要件対応付きテストケース", "acceptance": "正常系、例外、権限、連携失敗のテスト観点が定義されている。", "actualStart": "2026-12-10", "actualEffort": 2, "forecastEnd": "2026-12-29" },
+    { "id": "4.1.3", "name": "テストデータ・実施環境の準備", "level": 3, "type": "task", "status": "todo", "pct": 0, "owner": "伊藤直子", "start": "2026-12-28", "end": "2027-01-08", "effortDays": 5, "dependsOn": ["4.1.2"], "deliverable": "匿名化テストデータと実施環境", "acceptance": "個人情報を含まず、全テストケースを再現できるデータが用意されている。" },
+    { "id": "4.2", "name": "結合・受入・回帰テスト", "level": 2, "type": "workstream", "status": "todo", "pct": 0, "owner": "伊藤直子", "start": "2027-02-01", "end": "2027-02-16", "effortDays": 23, "dependsOn": [], "deliverable": "結合・受入・回帰テスト結果", "acceptance": "終了条件を満たし、未解決障害に対応方針と責任者がある。" },
+    { "id": "4.2.1", "name": "機能・システム間の結合テスト", "level": 3, "type": "task", "status": "todo", "pct": 0, "owner": "伊藤直子", "start": "2027-02-01", "end": "2027-02-04", "effortDays": 4, "dependsOn": ["3.1.3", "3.2.3", "4.1.3"], "deliverable": "結合テスト結果と障害一覧", "acceptance": "主要な営業・受注・会計連携シナリオが通過している。" },
+    { "id": "4.2.2", "name": "営業・受注部門による業務受入テスト", "level": 3, "type": "task", "status": "todo", "pct": 0, "owner": "田中健", "start": "2027-02-05", "end": "2027-02-10", "effortDays": 4, "dependsOn": ["4.2.1"], "deliverable": "業務受入テスト判定記録", "acceptance": "業務責任者が優先業務シナリオを確認し、受入可否を記録している。" },
+    { "id": "4.2.3", "name": "回帰・性能確認とリリース判定", "level": 3, "type": "task", "status": "todo", "pct": 0, "owner": "伊藤直子", "start": "2027-02-12", "end": "2027-02-16", "effortDays": 3, "dependsOn": ["4.2.2"], "deliverable": "回帰・性能結果とリリース判定資料", "acceptance": "重大な回帰がなく、合意した応答時間とリリース基準を満たす。" },
+
+    { "id": "5", "name": "データ移行・教育・本番稼働", "level": 1, "type": "phase", "status": "todo", "pct": 0, "owner": "佐藤真理", "start": "2026-12-14", "end": "2027-02-19", "effortDays": 42, "dependsOn": [], "deliverable": "移行済みデータ、教育実績、本番稼働", "acceptance": "移行照合、利用者教育、切替判定を経て本番利用を開始している。" },
+    { "id": "5.1", "name": "移行準備とリハーサル", "level": 2, "type": "workstream", "status": "todo", "pct": 0, "owner": "田中健", "start": "2026-12-14", "end": "2027-02-05", "effortDays": 25, "dependsOn": [], "deliverable": "移行マッピング、照合結果、切替手順", "acceptance": "移行前後の件数・金額照合と切戻し手順が確認されている。" },
+    { "id": "5.1.1", "name": "顧客・案件・受注データの整理と移行定義", "level": 3, "type": "task", "status": "todo", "pct": 0, "owner": "田中健", "start": "2026-12-14", "end": "2027-01-08", "effortDays": 12, "dependsOn": ["2.2.2"], "deliverable": "データクレンジング結果と移行マッピング", "acceptance": "対象、除外、変換規則、データオーナーの承認が記録されている。" },
+    { "id": "5.1.2", "name": "移行リハーサルと件数・金額照合", "level": 3, "type": "task", "status": "todo", "pct": 0, "owner": "田中健", "start": "2027-01-12", "end": "2027-01-22", "effortDays": 8, "dependsOn": ["5.1.1", "3.2.3"], "deliverable": "移行リハーサル結果と照合記録", "acceptance": "差異が許容範囲内で、未解消差異に承認と対応責任者がある。" },
+    { "id": "5.1.3", "name": "本番移行・切戻し手順の確定", "level": 3, "type": "task", "status": "todo", "pct": 0, "owner": "佐藤真理", "start": "2027-01-25", "end": "2027-02-05", "effortDays": 5, "dependsOn": ["5.1.2"], "deliverable": "承認済み本番移行・切戻し手順書", "acceptance": "役割、判断時刻、切戻し条件、連絡網が明記されている。" },
+    { "id": "5.2", "name": "利用者教育と本番切替", "level": 2, "type": "workstream", "status": "todo", "pct": 0, "owner": "佐藤真理", "start": "2027-01-19", "end": "2027-02-19", "effortDays": 17, "dependsOn": [], "deliverable": "利用者向け教材、教育記録、本番稼働", "acceptance": "対象利用者が基本業務を実施でき、切替判定者が稼働を承認している。" },
+    { "id": "5.2.1", "name": "利用者マニュアルと研修教材の作成", "level": 3, "type": "task", "status": "todo", "pct": 0, "owner": "佐藤真理", "start": "2027-01-19", "end": "2027-01-29", "effortDays": 7, "dependsOn": ["3.1.3"], "deliverable": "操作マニュアルと研修教材", "acceptance": "主要業務の操作、問い合わせ先、注意事項が記載されている。" },
+    { "id": "5.2.2", "name": "営業・受注担当者向け操作研修", "level": 3, "type": "task", "status": "todo", "pct": 0, "owner": "田中健", "start": "2027-02-01", "end": "2027-02-10", "effortDays": 6, "dependsOn": ["5.2.1", "4.2.2"], "deliverable": "研修実施記録と参加者一覧", "acceptance": "対象者の受講状況と未受講者への補講予定が記録されている。" },
+    { "id": "5.2.3", "name": "本番切替と稼働開始判定", "level": 3, "type": "task", "status": "todo", "pct": 0, "owner": "佐藤真理", "start": "2027-02-17", "end": "2027-02-19", "effortDays": 3, "dependsOn": ["5.1.3", "5.2.2", "4.2.3"], "deliverable": "本番切替記録と稼働承認", "acceptance": "移行照合、重大障害、運用体制を確認し、責任者が稼働を承認している。" },
+
+    { "id": "6", "name": "安定化・引継ぎ・プロジェクト終結", "level": 1, "type": "phase", "status": "todo", "pct": 0, "owner": "佐藤真理", "start": "2027-02-22", "end": "2027-02-26", "effortDays": 9, "dependsOn": [], "deliverable": "運用引継ぎ記録と完了報告", "acceptance": "運用責任者が引継ぎを受領し、残課題の責任者と期限が確定している。" },
+    { "id": "6.1", "name": "稼働後安定化と運用引継ぎ", "level": 2, "type": "workstream", "status": "todo", "pct": 0, "owner": "高橋亮", "start": "2027-02-22", "end": "2027-02-25", "effortDays": 5, "dependsOn": [], "deliverable": "安定稼働確認と運用引継ぎ記録", "acceptance": "監視、問い合わせ、障害対応の運用担当と連絡先が確定している。" },
+    { "id": "6.1.1", "name": "稼働後問い合わせ・障害の初期対応", "level": 3, "type": "task", "status": "todo", "pct": 0, "owner": "高橋亮", "start": "2027-02-22", "end": "2027-02-24", "effortDays": 2, "dependsOn": ["5.2.3"], "deliverable": "初期安定化記録と残課題一覧", "acceptance": "問い合わせと障害に優先度、担当者、対応期限が設定されている。" },
+    { "id": "6.1.2", "name": "運用担当への監視・保守手順引継ぎ", "level": 3, "type": "task", "status": "todo", "pct": 0, "owner": "高橋亮", "start": "2027-02-25", "end": "2027-02-25", "effortDays": 1, "dependsOn": ["6.1.1"], "deliverable": "運用引継ぎチェックリスト", "acceptance": "運用責任者が監視、保守、エスカレーション手順を受領している。" },
+    { "id": "6.1.3", "name": "安定稼働指標と問い合わせ傾向の最終確認", "level": 3, "type": "task", "status": "todo", "pct": 0, "owner": "伊藤直子", "start": "2027-02-24", "end": "2027-02-25", "effortDays": 2, "dependsOn": ["6.1.1"], "deliverable": "安定稼働指標の確認記録", "acceptance": "稼働状況と未解決問い合わせを確認し、残課題を運用担当に引き継いでいる。" },
+    { "id": "6.2", "name": "成果確認とプロジェクト完了", "level": 2, "type": "workstream", "status": "todo", "pct": 0, "owner": "佐藤真理", "start": "2027-02-24", "end": "2027-02-26", "effortDays": 4, "dependsOn": [], "deliverable": "完了報告、教訓、最終承認", "acceptance": "成果物一覧と残課題を確認し、スポンサーが完了を承認している。" },
+    { "id": "6.2.1", "name": "成果物確認と振り返りの実施", "level": 3, "type": "task", "status": "todo", "pct": 0, "owner": "佐藤真理", "start": "2027-02-24", "end": "2027-02-25", "effortDays": 2, "dependsOn": ["6.1.2", "6.1.3"], "deliverable": "成果物一覧と振り返り記録", "acceptance": "成果物の保管先と次回改善に活用する教訓が記録されている。" },
+    { "id": "6.2.2", "name": "未解決事項・契約・管理情報の整理", "level": 3, "type": "task", "status": "todo", "pct": 0, "owner": "佐藤真理", "start": "2027-02-25", "end": "2027-02-26", "effortDays": 1, "dependsOn": ["6.2.1"], "deliverable": "残課題台帳と管理情報の完了記録", "acceptance": "残課題ごとに引継ぎ先、責任者、期限が明確になっている。" },
+    { "id": "6.2.3", "name": "スポンサーによる完了承認", "level": 3, "type": "task", "status": "todo", "pct": 0, "owner": "佐藤真理", "start": "2027-02-26", "end": "2027-02-26", "effortDays": 1, "dependsOn": ["6.2.2"], "deliverable": "プロジェクト完了承認記録", "acceptance": "スポンサーが成果、引継ぎ、残課題を確認し完了を承認している。" }
+  ],
+  "milestones": [
+    { "id": "M1", "name": "プロジェクト開始・基準計画合意", "date": "2026-09-01", "status": "done", "exitCriteria": "目的、体制、初版基準計画が共有されている。" },
+    { "id": "M2", "name": "業務要件承認", "date": "2026-10-07", "status": "done", "exitCriteria": "対象業務と受入条件が業務責任者に承認されている。" },
+    { "id": "M3", "name": "設計承認", "date": "2026-11-20", "status": "done", "exitCriteria": "基本設計と詳細設計、外部連携仕様が承認されている。" },
+    { "id": "M4", "name": "結合テスト完了", "date": "2027-02-04", "status": "todo", "exitCriteria": "主要な機能・システム間の結合テストが完了している。" },
+    { "id": "M5", "name": "業務受入・品質判定完了", "date": "2027-02-16", "status": "todo", "exitCriteria": "業務受入、回帰、性能の判定結果がそろっている。" },
+    { "id": "M6", "name": "本番稼働開始", "date": "2027-02-19", "status": "todo", "exitCriteria": "切替判定者が移行と本番稼働を承認している。" },
+    { "id": "M7", "name": "プロジェクト完了", "date": "2027-02-26", "status": "todo", "exitCriteria": "運用引継ぎとスポンサーの完了承認が完了している。" }
+  ],
+  "sprints": [],
+  "roles": [
+    { "id": "R1", "title": "プロジェクト責任者・PMO", "person": "佐藤真理", "focus": "全体計画、意思決定、業務部門調整" },
+    { "id": "R2", "title": "営業業務リード", "person": "田中健", "focus": "業務要件、移行データ、利用者教育" },
+    { "id": "R3", "title": "アプリケーション設計・開発", "person": "鈴木彩", "focus": "画面、業務機能、受注ワークフロー" },
+    { "id": "R4", "title": "基盤・システム連携", "person": "高橋亮", "focus": "認証、会計連携、運用基盤" },
+    { "id": "R5", "title": "品質保証・テスト", "person": "伊藤直子", "focus": "テスト計画、品質判定、受入支援" }
+  ],
+  "raci": [
+    { "activity": "業務要件・受入条件の承認", "佐藤真理": "A", "田中健": "R", "鈴木彩": "C", "高橋亮": "C", "伊藤直子": "C" },
+    { "activity": "アプリケーション・外部連携設計", "佐藤真理": "A", "田中健": "C", "鈴木彩": "R", "高橋亮": "R", "伊藤直子": "C" },
+    { "activity": "テスト・品質判定", "佐藤真理": "A", "田中健": "C", "鈴木彩": "C", "高橋亮": "C", "伊藤直子": "R" },
+    { "activity": "データ移行・本番切替", "佐藤真理": "A", "田中健": "R", "鈴木彩": "C", "高橋亮": "R", "伊藤直子": "C" }
+  ],
+  "raid": [
+    { "id": "RAID-01", "type": "risk", "title": "会計連携先の接続仕様確認に時間を要する可能性", "impact": "受注データ連携と結合テスト日程に影響する。", "likelihood": "中", "owner": "高橋亮", "response": "接続先との週次確認を継続し、テスト用接続先と再送手順を先行確認する。", "status": "mitigating", "dueDate": "2026-12-18", "wbsId": "3.2.1" },
+    { "id": "RAID-02", "type": "issue", "title": "見積承認条件の追加確認により実装予測が計画より遅延", "impact": "見積承認機能の完了見込みが計画終了日を超過している。", "likelihood": "高", "owner": "鈴木彩", "response": "追加条件を優先度順に実装し、業務責任者と日次で確認する。", "status": "open", "dueDate": "2026-12-22", "wbsId": "3.1.2" },
+    { "id": "RAID-03", "type": "assumption", "title": "移行対象データの業務オーナーが照合作業に参加できる", "impact": "照合判断が遅れると移行判定に影響する。", "likelihood": "低", "owner": "田中健", "response": "部門ごとの照合担当と代替担当を移行計画で確認する。", "status": "open", "dueDate": "2027-01-08", "wbsId": "5.1.1" }
+  ],
+  "decisions": [
+    { "id": "D-01", "question": "見積承認の金額閾値をどの基準で管理するか", "options": ["システム設定値として管理", "リリースごとに改修"], "recommendation": "監査可能な設定値として管理する。", "decider": "佐藤真理", "dueDate": "2026-09-29", "decidedAt": "2026-09-29", "status": "decided", "wbsId": "1.2.2", "note": "承認経路の変更履歴を残す方針で合意。" },
+    { "id": "D-02", "question": "会計連携の一時障害時に再送操作を誰が実施するか", "options": ["運用担当が管理画面から再送", "開発担当へ個別依頼"], "recommendation": "運用担当が監査ログ付きで再送できる方式を採用する。", "decider": "佐藤真理", "dueDate": "2026-12-18", "status": "open", "wbsId": "3.2.1", "note": "運用負荷と二重送信防止を確認して決定する。" }
+  ],
+  "baselines": [
+    {
+      "id": "BL-2026-09-01",
+      "frozenAt": "2026-09-01",
+      "author": "佐藤真理",
+      "tasks": [
+        { "id": "1.2.2", "start": "2026-09-18", "end": "2026-09-29", "effortDays": 8 },
+        { "id": "2.1.2", "start": "2026-10-19", "end": "2026-11-06", "effortDays": 13 },
+        { "id": "3.1.1", "start": "2026-11-02", "end": "2026-11-27", "effortDays": 19 },
+        { "id": "3.1.2", "start": "2026-12-01", "end": "2026-12-18", "effortDays": 14 },
+        { "id": "3.2.1", "start": "2026-11-23", "end": "2026-12-18", "effortDays": 18 },
+        { "id": "4.1.2", "start": "2026-12-10", "end": "2026-12-24", "effortDays": 8 },
+        { "id": "5.1.2", "start": "2027-01-12", "end": "2027-01-22", "effortDays": 8 },
+        { "id": "5.2.3", "start": "2027-02-17", "end": "2027-02-19", "effortDays": 3 }
+      ]
+    }
+  ],
+  "tickets": [
+    {
+      "id": "T-01",
+      "title": "見積承認の追加条件を業務責任者と確認",
+      "reporter": "佐藤真理",
+      "assignee": "鈴木彩",
+      "status": "in_progress",
+      "dueDate": "2026-12-18",
+      "wbsId": "3.1.2",
+      "ballUnknown": false,
+      "needsImprovement": false,
+      "dueChangeRequest": null,
+      "comments": [
+        { "id": "C-01", "author": "鈴木彩", "at": "2026-12-10T09:00:00+09:00", "body": "金額閾値の例外条件を整理し、次回レビューで確認する。", "mentions": ["佐藤真理"], "reactions": [] }
+      ],
+      "lastUpdatedAt": "2026-12-10",
+      "history": [
+        { "at": "2026-12-08T09:00:00+09:00", "actor": "佐藤真理", "type": "create", "from": "", "to": "todo", "note": "追加条件の確認を起票。" },
+        { "at": "2026-12-10T09:00:00+09:00", "actor": "鈴木彩", "type": "status", "from": "todo", "to": "in_progress", "note": "業務責任者との確認を開始。" }
+      ]
+    },
+    {
+      "id": "T-02",
+      "title": "移行データ照合担当の部門別確認",
+      "reporter": "田中健",
+      "assignee": "田中健",
+      "status": "todo",
+      "dueDate": "2027-01-08",
+      "wbsId": "5.1.1",
+      "ballUnknown": false,
+      "needsImprovement": false,
+      "dueChangeRequest": null,
+      "comments": [],
+      "lastUpdatedAt": "2026-12-11",
+      "history": [
+        { "at": "2026-12-11T09:30:00+09:00", "actor": "田中健", "type": "create", "from": "", "to": "todo", "note": "移行準備開始前に部門窓口を確認する。" }
+      ]
+    }
+  ],
+  "masters": {
+    "people": [
+      { "name": "佐藤真理", "group": "プロジェクト推進" },
+      { "name": "田中健", "group": "営業・受注業務" },
+      { "name": "鈴木彩", "group": "業務アプリケーション" },
+      { "name": "高橋亮", "group": "基盤・連携" },
+      { "name": "伊藤直子", "group": "品質保証" }
+    ],
+    "statuses": []
+  },
+  "org": {
+    "sponsor": {
+      "name": "山本部長",
+      "title": "営業・業務改革担当責任者（架空）",
+      "duties": ["業務範囲と投資判断の承認", "本番稼働およびプロジェクト完了の承認"]
+    },
+    "hats": [
+      { "id": "H1", "title": "プロジェクト責任者", "person": "佐藤真理", "duties": ["全体計画と課題管理", "意思決定の調整"] },
+      { "id": "H2", "title": "業務責任者", "person": "田中健", "duties": ["営業・受注要件の確認", "データ移行と利用者教育"] },
+      { "id": "H3", "title": "技術責任者", "person": "高橋亮", "duties": ["基盤と外部連携の設計", "運用引継ぎ"] }
+    ]
+  },
+  "changeLog": [
+    { "version": "1.0", "date": "2026-09-01", "author": "佐藤真理", "note": "架空デモ計画の初版基準計画を作成。" },
+    { "version": "1.1", "date": "2026-12-11", "author": "佐藤真理", "note": "固定基準日における進捗、予測日、課題、実績を反映。" }
+  ]
+}

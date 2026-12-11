@@ -1,4 +1,6 @@
 node_modules/
+web/js/domain/
+.git-rewrite/
 **/out/
 inputs/private/
 .DS_Store

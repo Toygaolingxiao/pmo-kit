@@ -22,9 +22,11 @@ MAJOR.MINOR.PATCH
 1. **`VERSION` ファイル**:
    - プロジェクトルート直下の `VERSION` ファイルが最上位のバージョン正本です。
 2. **`package.json`**:
-   - `package.json` 内の `"version"` フィールドは常に `VERSION` ファイルと完全一致させます。
+   - `package.json` と `package-lock.json` の製品バージョンは常に `VERSION` ファイルと完全一致させます。
 3. **Web UI / Baseline**:
-   - Web アプリケーション上の表示（`#appVersion`, `#baseline`）および計画データの `meta.baseline` は `VERSION` に準拠して連携します。
+   - 頂欄の `#appVersion` とフッターは、`VERSION` の製品バージョンを表示します。
+   - 読込前に表示する `web/index.html` の初期値も同じバージョンにします。
+   - `#baseline` と `meta.baseline` は、その計画自身のベースライン名です。製品バージョンとは別に持ちます。
 4. **変更履歴の更新**:
    - バージョン変更時は `docs/10-changelog.md` に発版日、変更内容（Added, Changed, Fixed, Removed）を記録します。
 
@@ -39,10 +41,10 @@ echo "1.1.0" > VERSION
 # 2. package.json の version フィールドを同期
 npm version 1.1.0 --no-git-tag-version
 
-# 3. docs/10-changelog.md に更新内容を追記
+# 3. web/index.html の初期表示と README、docs/10-changelog.md を更新
 
 # 4. Git コミットとプッシュ
-git add VERSION package.json docs/10-changelog.md
+git add VERSION package.json package-lock.json web/index.html README.md docs/10-changelog.md
 git commit -m "release: v1.1.0 [概要]"
 ```
 

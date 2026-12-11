@@ -30,26 +30,40 @@ export const WBS_STATUS_TRANSITIONS = {
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 86400000;
 
-export function canChangeWbsStatus(from, to) {
+const BASE_WBS_KINDS = new Set(["todo", "in_progress", "done", "deferred"]);
+
+export function statusKind(statusId, statuses = []) {
+  const found = (statuses || []).find((item) => item.id === statusId);
+  if (found?.kind && BASE_WBS_KINDS.has(found.kind)) return found.kind;
+  if (BASE_WBS_KINDS.has(statusId)) return statusId;
+  return "in_progress";
+}
+
+export function canChangeWbsStatus(from, to, statuses = []) {
   if (from === to) return true;
-  return (WBS_STATUS_TRANSITIONS[from] || []).includes(to);
+  const fromKind = statusKind(from, statuses);
+  const toKind = statusKind(to, statuses);
+  if (fromKind === toKind) return true;
+  return (WBS_STATUS_TRANSITIONS[fromKind] || []).includes(toKind);
 }
 
 /**
  * 進捗率の変更が引き起こす WBS 状態。0% から 100% への直行は拒否します。
  */
-export function wbsStatusForPct(status, currentPct, nextPct) {
+export function wbsStatusForPct(status, currentPct, nextPct, statuses = []) {
   if (currentPct === 0 && nextPct === 100) {
     return { ok: false, reason: "未着手の進捗率を 100% に直接変更することはできません。まず進行中にしてください。" };
   }
-  let target = status;
-  if (nextPct === 100) target = "done";
-  else if (nextPct === 0) target = "todo";
-  else if (nextPct > 0 && nextPct < 100) target = "in_progress";
-  if (!canChangeWbsStatus(status, target)) {
+  const kind = statusKind(status, statuses);
+  let targetKind = kind;
+  if (nextPct === 100) targetKind = "done";
+  else if (nextPct === 0) targetKind = "todo";
+  else if (nextPct > 0 && nextPct < 100) targetKind = "in_progress";
+  if (targetKind === kind) return { ok: true, status, reason: "" };
+  if (!canChangeWbsStatus(status, targetKind, statuses)) {
     return { ok: false, reason: "この進捗率では現在の状態から遷移できません。" };
   }
-  return { ok: true, status: target, reason: "" };
+  return { ok: true, status: targetKind, reason: "" };
 }
 
 function deny(reason) {
