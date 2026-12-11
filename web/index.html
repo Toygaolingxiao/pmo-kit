@@ -7,25 +7,39 @@
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
+    <svg class="icon-sprite" aria-hidden="true">
+      <symbol id="i-mark" viewBox="0 0 16 16"><path d="M2 4h6.5M2 8h12M2 12h8.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+      <symbol id="i-overview" viewBox="0 0 16 16"><path d="M2.5 3.5h11M2.5 8h7.5M2.5 12.5h9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+      <symbol id="i-wbs" viewBox="0 0 16 16"><path d="M2 4.25h6.5M5 8h7.5M3.5 11.75h5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+      <symbol id="i-ticket" viewBox="0 0 16 16"><path d="M3.5 2.5h6.2L12.5 5.3V13.5h-9zM9.5 2.7V5.5H12.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+      <symbol id="i-decision" viewBox="0 0 16 16"><path d="M8 2.2 13.2 8 8 13.8 2.8 8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+      <symbol id="i-masters" viewBox="0 0 16 16"><path d="M3 3.5h4.2v9H3zM8.8 3.5H13v9H8.8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+      <symbol id="i-report" viewBox="0 0 16 16"><path d="M2.5 12.5 6 8.2l2.4 2.2L13.5 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    </svg>
     <div class="app-shell">
-      <header class="topbar">
-        <a class="brand" href="./index.html"><span class="brand-mark">P</span><span>pmo-kit</span><span class="version-tag" id="appVersion">Ver 2.0.0</span><span class="product-by">A TAKAE PRODUCTION</span></a>
-        <nav class="topnav" aria-label="メインナビゲーション">
-          <button class="nav-link active" data-view="overview">プロジェクト概要</button>
-          <button class="nav-link" data-view="wbs">WBS</button>
-          <button class="nav-link" data-view="tickets">課題</button>
-          <button class="nav-link" data-view="raid">リスク・課題・意思決定</button>
-          <button class="nav-link" data-view="masters">マスタ</button>
-          <button class="nav-link" data-view="reports">報告</button>
+      <aside class="sidebar">
+        <a class="brand" href="./index.html">
+          <svg class="icon brand-mark" aria-hidden="true"><use href="#i-mark"/></svg>
+          <span class="brand-name">pmo-kit</span>
+          <span class="version-tag" id="appVersion">Ver 2.0.0</span>
+        </a>
+        <nav class="sidenav" aria-label="メインナビゲーション">
+          <button class="nav-link active" data-view="overview"><svg class="icon" aria-hidden="true"><use href="#i-overview"/></svg><span>プロジェクト概要</span></button>
+          <button class="nav-link" data-view="tickets"><svg class="icon" aria-hidden="true"><use href="#i-ticket"/></svg><span>課題</span></button>
+          <button class="nav-link" data-view="raid"><svg class="icon" aria-hidden="true"><use href="#i-decision"/></svg><span>リスク・課題・意思決定</span></button>
+          <button class="nav-link" data-view="wbs"><svg class="icon" aria-hidden="true"><use href="#i-wbs"/></svg><span>WBS</span></button>
+          <button class="nav-link" data-view="masters"><svg class="icon" aria-hidden="true"><use href="#i-masters"/></svg><span>マスタ</span></button>
+          <button class="nav-link" data-view="reports"><svg class="icon" aria-hidden="true"><use href="#i-report"/></svg><span>報告</span></button>
         </nav>
-        <div class="top-actions">
+        <div class="sidebar-foot">
           <label class="actor-field">操作者<input id="actorInput" list="actorOptions" placeholder="名前" autocomplete="off" /></label>
           <datalist id="actorOptions"></datalist>
           <button class="button button-quiet" id="exportButton">計画データを出力</button>
           <button class="button button-quiet" id="loadSampleButton" type="button">開発サンプルを読み込む</button>
+          <p class="product-by">A TAKAE PRODUCTION · <span id="productVersion">Ver 2.0.0</span></p>
         </div>
-      </header>
-
+      </aside>
+      <div class="workspace">
       <main>
         <h1 class="visually-hidden">プロジェクト計画・進捗管理</h1>
         <section class="project-strip">
@@ -55,7 +69,6 @@
         <section class="view-panel active" data-panel="overview">
           <header class="board-head">
             <div>
-              <p class="board-kicker" id="overviewKicker">基準日</p>
               <h2 id="overviewHeadline">読み込み中</h2>
             </div>
             <div class="view-actions">
@@ -125,7 +138,6 @@
         <section class="view-panel" data-panel="reports">
           <header class="board-head">
             <div>
-              <p class="kicker" id="reportKicker">報告</p>
               <h2 id="reportTitle">週次報告</h2>
               <p class="board-note" id="reportPeriodLabel"></p>
             </div>
@@ -243,7 +255,6 @@
         <section class="view-panel" data-panel="tickets" id="ticketPanel">
           <div class="section-heading">
             <div>
-              <p class="kicker">課題運用</p>
               <h2>課題</h2>
               <p class="section-copy">担当者の受領、期日、メンションを状態のルールに沿って進めます。玉を渡すと未着手に戻り、受け取った担当者が受領します。</p>
             </div>
@@ -259,7 +270,6 @@
         <section class="view-panel" data-panel="raid">
           <div class="section-heading">
             <div>
-              <p class="kicker">プロジェクト管理</p>
               <h2>リスク・課題・意思決定</h2>
               <p class="section-copy">リスク、課題、前提、依存関係をWBSと意思決定に結び付けて管理します。</p>
             </div>
@@ -282,7 +292,6 @@
         <section class="view-panel" data-panel="masters">
           <div class="section-heading">
             <div>
-              <p class="kicker">マスタ</p>
               <h2>担当者と状態</h2>
               <p class="section-copy">設計回答待ち、開発回答待ち、Vendor回答待ちは、進行中の意味を保った別の状態として登録します。</p>
             </div>
@@ -295,15 +304,12 @@
         </section>
 
       </main>
-      <footer class="footer">
-        <div><strong>pmo-kit</strong> · <span id="productVersion">Ver 2.0.0</span> <span class="footer-divider">|</span> <span class="product-credit">A TAKAE PRODUCTION</span></div>
-        <div>PMO プロジェクト推進ダッシュボード</div>
-      </footer>
+      </div>
     </div>
     <div id="taskContextMenu" class="context-menu" hidden>
-      <button data-action="addChild">➕ 子タスクを追加</button>
-      <button data-action="insertBelow">⬇️ 下にタスクを挿入</button>
-      <button data-action="editDetails">✏️ タスク詳細を編集...</button>
+      <button data-action="addChild">子タスクを追加</button>
+      <button data-action="insertBelow">下にタスクを挿入</button>
+      <button data-action="editDetails">タスク詳細を編集</button>
       <div class="menu-divider"></div>
       <div class="menu-label">進捗率を設定</div>
       <div class="menu-pct-group">
@@ -317,14 +323,14 @@
       <div class="menu-label">状態を変更</div>
       <div id="contextStatusList"></div>
       <div class="menu-divider"></div>
-      <button data-action="duplicate">📋 タスクを複製</button>
-      <button data-action="delete" class="menu-danger">🗑️ タスクを削除</button>
+      <button data-action="duplicate">タスクを複製</button>
+      <button data-action="delete" class="menu-danger">タスクを削除</button>
     </div>
     <div id="statusQuickMenu" class="status-quick-menu" hidden></div>
     <input id="importFile" type="file" accept="application/json,.json" hidden />
     <dialog id="baselineDialog" class="task-dialog" aria-labelledby="baselineDialogTitle">
       <form id="baselineForm" novalidate>
-        <div class="dialog-heading"><div><p class="kicker">基線</p><h2 id="baselineDialogTitle">基線を凍結</h2></div><button type="button" class="icon-button" data-close-dialog="baselineDialog" aria-label="閉じる">×</button></div>
+        <div class="dialog-heading"><div><h2 id="baselineDialogTitle">基線を凍結</h2></div><button type="button" class="icon-button" data-close-dialog="baselineDialog" aria-label="閉じる">×</button></div>
         <p class="dialog-subtitle">現在の計画を保存します。過去の計画を復元するものではありません。状態日が作成日より前の場合は事後設定の理由が必要です。</p>
         <label>基線の状態日<input id="baselineStatusDate" type="date" required aria-describedby="baselineError" /></label>
         <label>申告者<input id="baselineAuthor" type="text" required aria-describedby="baselineError" /></label>
@@ -337,7 +343,7 @@
     </dialog>
     <dialog id="taskDialog" class="task-dialog">
       <form method="dialog" id="taskForm">
-        <div class="dialog-heading"><div><p class="kicker">WBS編集</p><h2 id="dialogTitle">作業を追加</h2></div><button type="button" class="icon-button" data-close-dialog="taskDialog" aria-label="閉じる">×</button></div>
+        <div class="dialog-heading"><div><h2 id="dialogTitle">作業を追加</h2></div><button type="button" class="icon-button" data-close-dialog="taskDialog" aria-label="閉じる">×</button></div>
         <input id="taskId" type="hidden" />
         <div class="form-grid">
           <label>WBS 番号<input id="taskIdInput" required /></label>
@@ -366,7 +372,7 @@
     </dialog>
     <dialog id="holidayDialog" class="task-dialog">
       <form method="dialog" id="holidayForm">
-        <div class="dialog-heading"><div><p class="kicker">カレンダー</p><h2>休日設定</h2></div><button type="button" class="icon-button" data-close-dialog="holidayDialog" aria-label="閉じる">×</button></div>
+        <div class="dialog-heading"><div><h2>休日設定</h2></div><button type="button" class="icon-button" data-close-dialog="holidayDialog" aria-label="閉じる">×</button></div>
         <label class="toggle-line"><input id="weekendHoliday" type="checkbox" checked /> 土日を休日として扱う</label>
         <div class="holiday-actions"><button type="button" class="button button-quiet" id="addJapanHolidaysButton">日本の祝日を追加</button><span>プロジェクト期間の祝日を自動追加</span></div>
         <div class="holiday-picker"><label>会社休日の日付<input id="holidayDatePicker" type="date" /></label><label>名称<input id="holidayName" value="会社休日" /></label><button type="button" class="button button-quiet" id="addHolidayDateButton">休日を追加</button></div>
@@ -376,7 +382,7 @@
     </dialog>
     <dialog id="meetingDialog" class="task-dialog">
       <form method="dialog" id="meetingForm">
-        <div class="dialog-heading"><div><p class="kicker">カレンダー</p><h2>定例会議</h2><p class="dialog-subtitle">Outlookの定期予定と同じように、繰り返し条件を設定できます。</p></div><button type="button" class="icon-button" data-close-dialog="meetingDialog" aria-label="閉じる">×</button></div>
+        <div class="dialog-heading"><div><h2>定例会議</h2><p class="dialog-subtitle">Outlookの定期予定と同じように、繰り返し条件を設定できます。</p></div><button type="button" class="icon-button" data-close-dialog="meetingDialog" aria-label="閉じる">×</button></div>
         <div class="form-grid">
           <label class="span-2">会議名<input id="meetingName" value="週次定例会議" required /></label>
           <label>開始時刻<input id="meetingStartTime" type="time" value="10:00" required /></label>
@@ -398,7 +404,7 @@
     </dialog>
     <dialog id="ticketDialog" class="task-dialog">
       <form method="dialog" id="ticketForm">
-        <div class="dialog-heading"><div><p class="kicker">課題</p><h2>課題を起票</h2></div><button type="button" class="icon-button" data-close-dialog="ticketDialog" aria-label="閉じる">×</button></div>
+        <div class="dialog-heading"><div><h2>課題を起票</h2></div><button type="button" class="icon-button" data-close-dialog="ticketDialog" aria-label="閉じる">×</button></div>
         <div class="form-grid">
           <label class="span-2">タイトル<input id="ticketTitle" required /></label>
           <label>担当者<input id="ticketAssignee" list="actorOptions" required /></label>
@@ -411,7 +417,7 @@
     </dialog>
     <dialog id="raidDialog" class="task-dialog">
       <form method="dialog" id="raidForm">
-        <div class="dialog-heading"><div><p class="kicker">プロジェクト管理</p><h2>管理項目を追加</h2></div><button type="button" class="icon-button" data-close-dialog="raidDialog" aria-label="閉じる">×</button></div>
+        <div class="dialog-heading"><div><h2>管理項目を追加</h2></div><button type="button" class="icon-button" data-close-dialog="raidDialog" aria-label="閉じる">×</button></div>
         <div class="form-grid">
           <label>種別<select id="raidType"><option value="Risk">リスク</option><option value="Issue">課題</option><option value="Assumption">前提</option><option value="Dependency">依存関係</option></select></label>
           <label>担当者<input id="raidOwner" required /></label>
@@ -427,21 +433,21 @@
     </dialog>
     <dialog id="schemaBackupDialog" class="task-dialog">
       <form>
-        <div class="dialog-heading"><div><p class="kicker">計画</p><h2>形式を更新します</h2></div></div>
+        <div class="dialog-heading"><div><h2>形式を更新します</h2></div></div>
         <p>今の計画を schema 1 に上げます。上げる前の JSON を保存してから開きます。保存するまで、ブラウザに残っている計画は書き換わりません。</p>
         <div class="dialog-actions"><button type="button" class="button button-dark" id="downloadSchemaBackup">移行前の JSON を保存して開く</button></div>
       </form>
     </dialog>
     <dialog id="historyDialog" class="task-dialog">
       <form method="dialog" id="historyForm">
-        <div class="dialog-heading"><div><p class="kicker">変更履歴</p><h2>履歴を追加</h2></div><button type="button" class="icon-button" data-close-dialog="historyDialog" aria-label="閉じる">×</button></div>
+        <div class="dialog-heading"><div><h2>履歴を追加</h2></div><button type="button" class="icon-button" data-close-dialog="historyDialog" aria-label="閉じる">×</button></div>
         <label>変更内容<textarea id="historyNote" rows="4" required></textarea></label>
         <div class="dialog-actions"><button type="button" class="button button-quiet" data-close-dialog="historyDialog">キャンセル</button><button type="submit" class="button button-dark">保存</button></div>
       </form>
     </dialog>
     <dialog id="decisionDialog" class="task-dialog">
       <form method="dialog" id="decisionForm">
-        <div class="dialog-heading"><div><p class="kicker">意思決定</p><h2>論点を追加</h2></div><button type="button" class="icon-button" data-close-dialog="decisionDialog" aria-label="閉じる">×</button></div>
+        <div class="dialog-heading"><div><h2>論点を追加</h2></div><button type="button" class="icon-button" data-close-dialog="decisionDialog" aria-label="閉じる">×</button></div>
         <div class="form-grid">
           <label class="span-2">論点<input id="decisionQuestion" required /></label>
           <label class="span-2">選択肢<input id="decisionOptions" placeholder="A / B" /></label>
