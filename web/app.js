@@ -57,7 +57,7 @@ import {
   latestBaseline,
   slipDays,
 } from "./js/schedule.js";
-import { buildWeeklyReport } from "./js/weekly.js";
+import { buildWeeklyReport, weeklyReportContext } from "./js/weekly.js";
 import { exportPlanBuffer, importPlanBuffer } from "./js/excel-io.js";
 import { assertWbsOrder, duplicateWbsTask, insertWbsTask, moveWbsTask, nextSiblingId } from "./js/wbs-operations.js";
 import { timelineGroupLabel, timelineGroups } from "./js/timeline-scale.js";
@@ -1413,13 +1413,34 @@ function decideItem(id) {
 }
 
 function openWeeklyReport() {
-  const markdown = buildWeeklyReport(state.plan, localToday());
-  $("#weeklyPreview").textContent = markdown;
+  const context = weeklyReportContext(state.plan);
+  $("#weeklyStatusDate").value = context.statusDate;
+  $("#weeklyPeriodStart").value = context.periodStart;
+  $("#weeklyPeriodEnd").value = context.periodEnd;
+  updateWeeklyReport();
   $("#weeklyDialog").showModal();
 }
 
+function updateWeeklyReport() {
+  try {
+    const markdown = buildWeeklyReport(state.plan, {
+      statusDate: $("#weeklyStatusDate").value,
+      periodStart: $("#weeklyPeriodStart").value,
+      periodEnd: $("#weeklyPeriodEnd").value,
+    });
+    $("#weeklyPreview").textContent = markdown;
+    $("#weeklyError").textContent = "";
+    $("#downloadWeeklyButton").disabled = false;
+  } catch (error) {
+    $("#weeklyPreview").textContent = "";
+    $("#weeklyError").textContent = error.message;
+    $("#downloadWeeklyButton").disabled = true;
+  }
+}
+
 function downloadWeeklyReport() {
-  const markdown = $("#weeklyPreview").textContent || buildWeeklyReport(state.plan, localToday());
+  const markdown = $("#weeklyPreview").textContent;
+  if (!markdown) return;
   const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
@@ -1895,6 +1916,16 @@ $("#addDecisionButton").addEventListener("click", () => {
 });
 $("#decisionForm").addEventListener("submit", saveDecisionForm);
 $("#weeklyReportButton").addEventListener("click", openWeeklyReport);
+$("#weeklyStatusDate").addEventListener("change", () => {
+  try {
+    const context = weeklyReportContext(state.plan, { statusDate: $("#weeklyStatusDate").value });
+    $("#weeklyPeriodStart").value = context.periodStart;
+    $("#weeklyPeriodEnd").value = context.periodEnd;
+  } catch {}
+  updateWeeklyReport();
+});
+$("#weeklyPeriodStart").addEventListener("input", updateWeeklyReport);
+$("#weeklyPeriodEnd").addEventListener("input", updateWeeklyReport);
 $("#freezeBaselineButton").addEventListener("click", freezeCurrentBaseline);
 $("#excelExportButton").addEventListener("click", exportExcelPlan);
 $("#excelImportButton").addEventListener("click", () => $("#excelFile").click());

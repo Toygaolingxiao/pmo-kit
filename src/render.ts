@@ -14,32 +14,44 @@ import {
   taskHealth,
 } from "./domain/project-control.ts";
 import { prepareProjectPlan, type PlanStatus, type ProjectPlan, type WbsTask } from "./domain/project-plan.ts";
-import { buildWeeklyReport } from "../web/js/weekly.js";
+import { buildWeeklyReport, weeklyReportContext } from "../web/js/weekly.js";
 
 type Status = PlanStatus;
 type Plan = ProjectPlan;
 
-function usage(): never {
-  console.error(`Usage:
-  npx tsx src/render.ts --in <project-plan.json> [--out <dir>]
+type WeeklyOptions = { statusDate?: string; periodStart?: string; periodEnd?: string; generatedAt?: string; timeZone?: string };
 
-Defaults:
-  --out  <dirname(plan)>/out
+function usage(): never {
+  console.error(`使用方法:
+  npx tsx src/render.ts --in <project-plan.json> [--out <dir>]
+    [--status-date <YYYY-MM-DD>] [--period-start <YYYY-MM-DD>] [--period-end <YYYY-MM-DD>]
+    [--generated-at <タイムゾーン付き日時>] [--time-zone <IANA名>]
+
+出力先の既定値: 計画ファイルのディレクトリ内の out
 `);
   process.exit(1);
 }
 
-function parseArgs(argv: string[]): { planPath: string; outDir: string } {
+export function parseArgs(argv: string[]): { planPath: string; outDir: string; weeklyOptions: WeeklyOptions } {
   let planPath = "";
   let outDir = "";
+  const weeklyOptions: WeeklyOptions = {};
+  const weeklyFlags: Record<string, keyof WeeklyOptions> = {
+    "--status-date": "statusDate", "--period-start": "periodStart", "--period-end": "periodEnd",
+    "--generated-at": "generatedAt", "--time-zone": "timeZone",
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    if (a === "--help" || a === "-h") usage();
+    if (!argv[i + 1] || argv[i + 1].startsWith("--")) throw new Error(`引数 ${a} の値を指定してください。`);
     if (a === "--in" || a === "-i") {
       planPath = argv[++i] ?? "";
     } else if (a === "--out" || a === "-o") {
       outDir = argv[++i] ?? "";
-    } else if (a === "--help" || a === "-h") {
-      usage();
+    } else if (weeklyFlags[a]) {
+      weeklyOptions[weeklyFlags[a]] = argv[++i];
+    } else {
+      throw new Error(`不明な引数です: ${a}`);
     }
   }
   if (!planPath) usage();
@@ -49,7 +61,7 @@ function parseArgs(argv: string[]): { planPath: string; outDir: string } {
       ? outDir
       : join(process.cwd(), outDir)
     : join(dirname(resolvedPlan), "out");
-  return { planPath: resolvedPlan, outDir: resolvedOut };
+  return { planPath: resolvedPlan, outDir: resolvedOut, weeklyOptions };
 }
 
 export function csvEscape(value: string | number): string {
@@ -172,27 +184,8 @@ export function mdCell(value: string | number): string {
   return String(value ?? "").replace(/\|/g, "\\|").replace(/[\r\n]+/g, " ");
 }
 
-export function renderWeekly(plan: Plan): string {
-  const leaves = leafTasks(plan.wbs);
-  const complete = leaves.filter((task) => task.status === "done" || task.pct === 100).length;
-  const openRaid = plan.raid.filter((item) => item.status === "open" || item.status === "mitigating");
-  const raidTable = openRaid
-    .map((item) => `| ${mdCell(item.id)} | ${mdCell(item.title)} | ${mdCell(item.impact)} | ${mdCell(item.owner)} | ${mdCell(item.response)} |`)
-    .join("\n");
-  const report = buildWeeklyReport(plan, String(plan.meta.dataDate || "—"));
-  return [
-    report,
-    "## 集計",
-    "",
-    `末端タスクは完了 ${complete} 件、未完了 ${leaves.length - complete} 件です。`,
-    "",
-    "## RAID 一覧",
-    "",
-    "| ID | 内容 | 影響 | 担当 | 対応 |",
-    "| :--- | :--- | :--- | :--- | :--- |",
-    raidTable || "| — | — | — | — | — |",
-    "",
-  ].join("\n");
+export function renderWeekly(plan: Plan, options: WeeklyOptions = {}): string {
+  return buildWeeklyReport(plan, options);
 }
 
 export function renderHtml(plan: Plan): string {
@@ -499,9 +492,10 @@ export function renderHtml(plan: Plan): string {
 }
 
 async function main() {
-  const { planPath, outDir } = parseArgs(process.argv.slice(2));
-  mkdirSync(join(outDir, "reports"), { recursive: true });
+  const { planPath, outDir, weeklyOptions } = parseArgs(process.argv.slice(2));
   const plan = prepareProjectPlan(JSON.parse(readFileSync(planPath, "utf8"))).plan;
+  const reportContext = weeklyReportContext(plan, weeklyOptions);
+  mkdirSync(join(outDir, "reports"), { recursive: true });
 
   writeCsv(
     join(outDir, "wbs.csv"),
@@ -533,7 +527,7 @@ async function main() {
 
   writeFileSync(join(outDir, "gantt.mmd"), renderMermaid(plan), "utf8");
   writeFileSync(join(outDir, "plan.html"), renderHtml(plan), "utf8");
-  writeFileSync(join(outDir, "reports", "weekly-status-latest.md"), renderWeekly(plan), "utf8");
+  writeFileSync(join(outDir, "reports", "weekly-status-latest.md"), renderWeekly(plan, reportContext), "utf8");
 
   const dataDate = String(plan.meta.dataDate);
   const health = projectHealth(plan.wbs, dataDate, plan.calendar);
@@ -578,5 +572,8 @@ async function main() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main();
+  main().catch((error) => {
+    console.error(`生成に失敗しました: ${error.message}`);
+    process.exitCode = 1;
+  });
 }

@@ -12,7 +12,7 @@ import {
   isOverdue,
   slipDays,
 } from "./schedule.js";
-import { buildWeeklyReport } from "./weekly.js";
+import { buildWeeklyReport, weeklyReportContext } from "./weekly.js";
 import { assertWbsOrder, duplicateWbsTask, insertWbsTask, moveWbsTask, nextSiblingId } from "./wbs-operations.js";
 import { timelineGroupLabel, timelineGroups } from "./timeline-scale.js";
 import { dayNumber, isoDate } from "./utils.js";
@@ -114,6 +114,68 @@ test("週次報告に遅延と未決を入れる", () => {
   assert.match(markdown, /休日を除/);
   assert.match(markdown, /仕様未確定/);
   assert.match(markdown, /方式を決める/);
+});
+
+test("週次の既定期間は状態日を含む７暦日で年・うるう日を越える", () => {
+  const options = { generatedAt: "2024-03-01T00:00:00Z", timeZone: "Asia/Tokyo" };
+  assert.deepEqual(
+    (({ statusDate, periodStart, periodEnd }) => ({ statusDate, periodStart, periodEnd }))(weeklyReportContext({ meta: { dataDate: "2024-03-01" } }, options)),
+    { statusDate: "2024-03-01", periodStart: "2024-02-24", periodEnd: "2024-03-01" },
+  );
+  assert.equal(weeklyReportContext({ meta: { dataDate: "2026-01-03" } }, options).periodStart, "2025-12-28");
+  assert.equal(weeklyReportContext({}, options).statusDate, "2024-03-01");
+  assert.equal(weeklyReportContext({}, { ...options, timeZone: "America/Los_Angeles" }).statusDate, "2024-02-29");
+});
+
+test("週次の入力不正を項目別に拒否する", () => {
+  const plan = { meta: { dataDate: "2024-03-01" } };
+  const options = { generatedAt: "2024-03-01T00:00:00Z", timeZone: "Asia/Tokyo" };
+  assert.throws(() => weeklyReportContext(plan, { ...options, statusDate: "2024-02-30" }), /状態日/);
+  assert.throws(() => weeklyReportContext(plan, { ...options, periodStart: "" }), /開始日/);
+  assert.throws(() => weeklyReportContext(plan, { ...options, periodEnd: "2024-13-01" }), /終了日/);
+  assert.throws(() => weeklyReportContext(plan, { ...options, periodStart: "2024-03-02", periodEnd: "2024-03-01" }), /開始日以降/);
+  assert.throws(() => weeklyReportContext(plan, { ...options, generatedAt: "2024-03-01T09:00:00" }), /生成時刻/);
+  assert.throws(() => weeklyReportContext(plan, { ...options, timeZone: "Invalid/Zone" }), /タイムゾーン/);
+});
+
+test("週次の期限超過は状態日を基準とし、当日は含めない", () => {
+  const plan = {
+    meta: { dataDate: "2026-09-14", planStart: "2026-01-01", planEnd: "2026-12-31" },
+    wbs: [], tickets: [], milestones: [],
+    raid: [
+      { title: "前日", dueDate: "2026-09-13", status: "open" },
+      { title: "当日", dueDate: "2026-09-14", status: "open" },
+      { title: "完了", dueDate: "2026-09-01", status: "closed" },
+    ],
+    decisions: [
+      { question: "前日の判断", dueDate: "2026-09-13", status: "open" },
+      { question: "当日の判断", dueDate: "2026-09-14", status: "open" },
+      { question: "決定済", dueDate: "2026-09-01", status: "decided" },
+    ],
+  };
+  const report = buildWeeklyReport(plan, { generatedAt: "2026-09-20T00:00:00Z", timeZone: "Asia/Tokyo", periodStart: "2026-09-01", periodEnd: "2026-09-10" });
+  assert.match(report, /報告期間: 2026-09-01 から 2026-09-10/);
+  assert.match(report, /プロジェクト計画期間: 2026-01-01 から 2026-12-31/);
+  assert.match(report, /前日（1 日超過/);
+  assert.match(report, /前日の判断（決定者 未設定、1 日超過/);
+  assert.doesNotMatch(report, /当日（\d+ 日超過|当日の判断（決定者 未設定、\d+ 日超過|決定済/);
+  assert.match(report, /過去の状態は復元できません/);
+});
+
+test("基線の時刻は改変せず、時差と欠落を考慮して注意を出す", () => {
+  const plan = { meta: { dataDate: "2026-09-14" }, wbs: [], baselines: [{ id: "BL-01", frozenAt: "2026-09-14T16:00:00Z", tasks: [] }] };
+  const options = { generatedAt: "2026-09-14T00:00:00Z", timeZone: "Asia/Tokyo" };
+  assert.match(buildWeeklyReport(plan, options), /基線は状態日より後/);
+  assert.doesNotMatch(buildWeeklyReport(plan, { ...options, timeZone: "UTC" }), /基線は状態日より後/);
+  plan.baselines[0].frozenAt = "2026-09-14T09:00:00";
+  assert.match(buildWeeklyReport(plan, options), /タイムゾーンがないか不正/);
+  assert.match(buildWeeklyReport(plan, options), /基線作成時刻: 2026-09-14T09:00:00/);
+});
+
+test("遅延も期限超過もない場合、会議で遅延確認を提案しない", () => {
+  const report = buildWeeklyReport({ meta: { dataDate: "2026-09-14" }, wbs: [], raid: [], decisions: [] }, { generatedAt: "2026-09-14T00:00:00Z", timeZone: "UTC" });
+  assert.match(report, /確認が必要な期限超過項目や遅延作業はありません/);
+  assert.doesNotMatch(report, /遅延作業の回復日を確認する/);
 });
 
 test("Excel 往復で課題と基線を落とさない", async () => {

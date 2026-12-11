@@ -351,6 +351,12 @@
     <dialog id="weeklyDialog" class="task-dialog">
       <form method="dialog">
         <div class="dialog-heading"><div><p class="kicker">週次</p><h2>週次報告</h2></div><button type="button" class="icon-button" data-close-dialog="weeklyDialog" aria-label="閉じる">×</button></div>
+        <div class="weekly-fields">
+          <label for="weeklyStatusDate">状態日<input id="weeklyStatusDate" type="date" required aria-describedby="weeklyError" /></label>
+          <label for="weeklyPeriodStart">報告期間の開始日<input id="weeklyPeriodStart" type="date" required aria-describedby="weeklyError" /></label>
+          <label for="weeklyPeriodEnd">報告期間の終了日<input id="weeklyPeriodEnd" type="date" required aria-describedby="weeklyError" /></label>
+        </div>
+        <p id="weeklyError" role="alert"></p>
         <pre id="weeklyPreview" class="weekly-preview"></pre>
         <div class="dialog-actions"><button type="button" class="button button-quiet" data-close-dialog="weeklyDialog">閉じる</button><button type="button" class="button button-dark" id="downloadWeeklyButton">Markdown を保存</button></div>
       </form>

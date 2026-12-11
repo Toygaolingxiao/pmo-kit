@@ -2196,6 +2196,17 @@ main:has([data-panel="wbs"].active) .project-strip {
   font-size: 12px;
 }
 
+.weekly-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.weekly-fields label {
+  display: grid;
+  gap: 4px;
+}
+
 .weekly-preview {
   max-height: 60vh;
   overflow: auto;
