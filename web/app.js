@@ -197,7 +197,7 @@ function recoverStoredPlan(snapshot, reason) {
     const dialog = document.createElement("dialog");
     dialog.className = "task-dialog";
     dialog.setAttribute("aria-labelledby", "storageRecoveryTitle");
-    dialog.innerHTML = `<div class="dialog-heading"><div><p class="kicker">計画</p><h2 id="storageRecoveryTitle">保存済み計画を開けません</h2></div></div>
+    dialog.innerHTML = `<div class="dialog-heading"><div><h2 id="storageRecoveryTitle">保存済み計画を開けません</h2></div></div>
       <p>保存データは削除せずに残しています。元データを保存し、修復済みの計画 JSON を選択してください。サンプルへの自動切り替えは行いません。</p>
       <p id="storageRecoveryReason"></p>
       <p><button type="button" class="button button-quiet" id="storageRecoveryDownload">元データを保存</button></p>
@@ -354,9 +354,15 @@ function renderOverview() {
   const selectedManual = selectManualStatus(manualHistory, meta.overallStatus, statusDateStr, governance.status);
   const currentManual = selectedManual.entry;
   const validityLabels = { effective: "有効", expired: "期限切れ", upcoming: "開始前", unknown: "判定不能", none: "未記録" };
+  const paintStatus = (el, status) => {
+    if (!el) return;
+    el.classList.remove("is-green", "is-amber", "is-red");
+    if (status === "GREEN" || status === "AMBER" || status === "RED") el.classList.add(`is-${status.toLowerCase()}`);
+  };
   const overallEl = $("#overallStatus");
   if (overallEl) overallEl.textContent = selectedManual.status
     ? `${OVERALL_STATUS_LABELS[selectedManual.status]}（${selectedManual.source === "legacy" ? "旧値" : validityLabels[selectedManual.validity]}）` : "未入力";
+  paintStatus(overallEl, selectedManual.status);
   const assessmentEl = $("#manualStatusAssessment");
   if (assessmentEl) {
     if (currentManual) {
@@ -391,10 +397,9 @@ function renderOverview() {
   const elapsedPct = health.plannedPct;
   const gap = health.variancePct;
 
-  const kicker = $("#overviewKicker");
-  if (kicker) kicker.textContent = `基準日 ${statusDateStr}`;
   const derivedEl = $("#derivedStatus");
   if (derivedEl) derivedEl.textContent = governance.status === "UNKNOWN" ? "未判定" : governance.status;
+  paintStatus(derivedEl, governance.status);
   const reasonEl = $("#healthReason");
   if (reasonEl) {
     reasonEl.textContent = `総合は方針・各次元の適用性、完全性、鮮度が未確認のため未判定。旧口径の進捗のみ: ${health.label}。`;

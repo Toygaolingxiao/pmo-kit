@@ -175,7 +175,7 @@ function detailHtml(ticket, actor, today, people) {
   return `
     <header class="ticket-detail-head">
       <div>
-        <p class="kicker">${esc(ticket.id)}</p>
+        <p class="ticket-id">${esc(ticket.id)}</p>
         <h3>${esc(ticket.title)}</h3>
       </div>
       ${statusChip(ticket.status)}
