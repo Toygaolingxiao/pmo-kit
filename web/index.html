@@ -26,19 +26,7 @@
       </header>
 
       <main>
-        <section class="hero">
-          <div>
-            <p class="kicker">PMO プロジェクト推進ダッシュボード</p>
-            <h1>プロジェクト計画・進捗管理</h1>
-            <p class="hero-copy">WBSを計画の正本とし、Excel連携とガントチャート進捗線により、プロジェクトの最新状況を一元管理します。</p>
-          </div>
-          <div class="hero-meta">
-            <span class="status-badge" title="計画に手で入れた状態"><span class="status-dot"></span>手入力 <strong id="overallStatus">-</strong></span>
-            <span class="status-badge" title="複数のガバナンス次元を含む総合状態"><span class="status-dot"></span>総合算出 <strong id="derivedStatus">未判定</strong></span>
-            <span class="data-date">基準日：<strong id="dataDate">-</strong></span>
-          </div>
-        </section>
-
+        <h1 class="visually-hidden">プロジェクト計画・進捗管理</h1>
         <section class="project-strip">
           <div>
             <span class="strip-label">プロジェクト</span>
@@ -56,6 +44,11 @@
             <span class="strip-label">計画期間</span>
             <strong id="deliveryWindow">-</strong>
           </div>
+          <div class="strip-status">
+            <span class="status-badge" title="計画に手で入れた状態"><span class="status-dot"></span>手入力 <strong id="overallStatus">-</strong></span>
+            <span class="status-badge" title="複数のガバナンス次元を含む総合状態"><span class="status-dot"></span>総合算出 <strong id="derivedStatus">未判定</strong></span>
+            <span class="data-date">基準日 <strong id="dataDate">-</strong></span>
+          </div>
         </section>
 
         <section class="view-panel active" data-panel="overview">
@@ -63,39 +56,15 @@
             <div>
               <p class="board-kicker" id="overviewKicker">基準日</p>
               <h2 id="overviewHeadline">読み込み中</h2>
-              <p class="board-sub" id="overviewSub"></p>
-              <p class="board-sub" id="healthReason"></p>
-              <p class="governance-risk" id="governanceRisks" role="status"></p>
             </div>
             <div class="view-actions">
               <button class="button button-quiet" id="weeklyReportButton" type="button">週次報告</button>
               <button class="button button-dark" data-view-target="wbs" type="button">WBSを開く</button>
             </div>
           </header>
-          <section class="chart-panel" aria-labelledby="manualStatusTitle">
-            <h3 id="manualStatusTitle">手入力の総合状態</h3>
-            <p>算出結果とは別に記録します。基準日と本日それぞれの有効性を表示します。記録すると、それ以前の操作の取消・やり直し履歴は消去されます。</p>
-            <p id="manualStatusAssessment" role="status"></p>
-            <form id="manualStatusForm" class="ticket-form" novalidate>
-              <label>状態
-                <select id="manualStatusValue" required>
-                  <option value="">選択してください</option>
-                  <option value="GREEN">順調</option>
-                  <option value="AMBER">要注意</option>
-                  <option value="RED">重大な懸念</option>
-                </select>
-              </label>
-              <label>理由<textarea id="manualStatusReason" required></textarea></label>
-              <label>有効期間の開始日<input id="manualStatusFrom" type="date" required /></label>
-              <label>有効期間の終了日<input id="manualStatusUntil" type="date" required /></label>
-              <label>申告者<input id="manualStatusDeclarer" type="text" required /></label>
-              <p id="manualStatusError" role="alert"></p>
-              <button class="button button-dark" type="submit">手入力状態を記録</button>
-              <button class="button button-quiet" type="reset">入力を取り消す</button>
-            </form>
-            <h4>手入力状態の履歴</h4>
-            <ol id="manualStatusHistory"></ol>
-          </section>
+          <div class="metric-grid overview-metrics" id="overviewMetrics"></div>
+          <p class="board-note" id="healthReason"></p>
+          <p class="governance-risk" id="governanceRisks" role="status"></p>
           <div class="board-charts">
             <section class="chart-panel">
               <h3>計画と実績</h3>
@@ -120,6 +89,36 @@
               <div id="judgementList"></div>
             </section>
           </div>
+          <section class="chart-panel manual-status-panel" aria-labelledby="manualStatusTitle">
+            <h3 id="manualStatusTitle">手入力の総合状態</h3>
+            <p class="board-note">算出結果とは別に記録します。基準日と本日それぞれの有効性を表示します。記録すると、それ以前の操作の取消・やり直し履歴は消去されます。</p>
+            <div class="manual-status-layout">
+              <form id="manualStatusForm" class="manual-status-form" novalidate>
+                <label>状態
+                  <select id="manualStatusValue" required>
+                    <option value="">選択してください</option>
+                    <option value="GREEN">順調</option>
+                    <option value="AMBER">要注意</option>
+                    <option value="RED">重大な懸念</option>
+                  </select>
+                </label>
+                <label>申告者<input id="manualStatusDeclarer" type="text" required /></label>
+                <label>有効期間の開始日<input id="manualStatusFrom" type="date" required /></label>
+                <label>有効期間の終了日<input id="manualStatusUntil" type="date" required /></label>
+                <label class="span-2">理由<textarea id="manualStatusReason" required></textarea></label>
+                <p id="manualStatusError" class="span-2" role="alert"></p>
+                <div class="manual-status-actions span-2">
+                  <button class="button button-dark" type="submit">手入力状態を記録</button>
+                  <button class="button button-quiet" type="reset">入力を取り消す</button>
+                </div>
+              </form>
+              <div>
+                <h4>履歴</h4>
+                <p id="manualStatusAssessment" role="status"></p>
+                <ol id="manualStatusHistory" class="manual-status-history"></ol>
+              </div>
+            </div>
+          </section>
         </section>
 
         <section class="view-panel" data-panel="wbs">
@@ -166,7 +165,22 @@
                 <button class="mini-button" id="nextWeekBtn" title="7日後へ移動">+1週</button>
                 <button class="mini-button" id="nextMonthBtn" title="30日後へ移動">+1ヶ月</button>
               </div>
-              <div class="toolbar-group"><button class="mini-button" id="setHolidayButton">休日設定</button><button class="mini-button" id="setMeetingButton">定例会議</button><span class="calendar-legend"><i class="phase-swatch"></i>親タスク <i class="inprogress-swatch"></i>進行中 <i class="late-swatch"></i>遅延 <i class="done-swatch"></i>完了 <i class="todo-swatch"></i>未着手 <i class="holiday-swatch"></i>休日 <i class="meeting-swatch"></i>定例 <i class="status-date-swatch"></i>状態日 <i class="lightning-swatch"></i>進捗折線</span><span id="calendarRange">-</span></div>
+              <div class="toolbar-group">
+                <button class="mini-button" id="setHolidayButton">休日設定</button>
+                <button class="mini-button" id="setMeetingButton">定例会議</button>
+                <span id="calendarRange">-</span>
+              </div>
+              <div class="calendar-legend">
+                <span><i class="phase-swatch"></i>親タスク</span>
+                <span><i class="inprogress-swatch"></i>進行中</span>
+                <span><i class="late-swatch"></i>遅延</span>
+                <span><i class="done-swatch"></i>完了</span>
+                <span><i class="todo-swatch"></i>未着手</span>
+                <span><i class="holiday-swatch"></i>休日</span>
+                <span><i class="meeting-swatch"></i>定例</span>
+                <span><i class="status-date-swatch"></i>状態日</span>
+                <span><i class="lightning-swatch"></i>進捗折線</span>
+              </div>
             </div>
             <div class="wbs-table" id="wbsTable"></div>
           </div>
@@ -396,7 +410,9 @@
         </div>
         <p id="weeklyError" role="alert"></p>
         <pre id="weeklyPreview" class="weekly-preview"></pre>
-        <div class="dialog-actions"><button type="button" class="button button-quiet" data-close-dialog="weeklyDialog">閉じる</button><button type="button" class="button button-dark" id="downloadWeeklyButton">Markdown を保存</button></div>
+        <p class="weekly-note">表示中の本文だけをこのブラウザへ追加保存します。同じ ID は上書きせず、計画を変えても保存時の原文を返します。再計算は新しいスナップショットです。SHA-256 は破損の検出用で、作成者の認証ではありません。</p>
+        <ul id="weeklySnapshots" class="weekly-snapshots"></ul>
+        <div class="dialog-actions"><button type="button" class="button button-quiet" data-close-dialog="weeklyDialog">閉じる</button><button type="button" class="button" id="saveWeeklySnapshotButton">表示中の原文を保存</button><button type="button" class="button button-dark" id="downloadWeeklyButton">Markdown をダウンロード</button></div>
       </form>
     </dialog>
     <input id="excelFile" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden />

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import ExcelJS from "exceljs";
-import { assessBaselineImport } from "./baseline-import.js";
+import { assessBaselineImport, replacementRefusal, saveRefusal } from "./baseline-import.js";
 import { prepareProjectPlan } from "./js/domain/project-plan.js";
 import { fillWorkbook, importPlanBuffer } from "./js/excel-io.js";
 
@@ -87,6 +87,40 @@ test("無効データ、重複 ID と未初期化の計画を拒否する", () =
   const notReady = assessBaselineImport(null, current);
   assert.equal(notReady.allowed, false);
   assert.match(notReady.message, /読み込みが完了していません/);
+});
+
+test("元に戻す、サンプル置換、別画面の保存は既存基線を変えられない", () => {
+  const current = existing();
+  const removed = structuredClone(current);
+  removed.baselines = [current.baselines[0]];
+  const undo = replacementRefusal({
+    current,
+    stored: current,
+    candidate: removed,
+    action: "元に戻す操作",
+  });
+  assert.match(undo, /元に戻す操作を中止しました/);
+  assert.match(undo, /B-2.*削除できません/);
+  assert.equal(undo.split("削除できません").length - 1, 1);
+
+  const edited = structuredClone(current);
+  edited.wbs[0].name = "変更後";
+  assert.equal(replacementRefusal({
+    current,
+    stored: current,
+    candidate: edited,
+    action: "開発サンプルの読み込み",
+  }), null);
+
+  const stored = existing();
+  stored.baselines.push({
+    ...stored.baselines[0],
+    id: "B-9",
+  });
+  const save = saveRefusal(stored, current);
+  assert.match(save, /保存を中止しました/);
+  assert.match(save, /B-9.*削除できません/);
+  assert.equal(saveRefusal(current, prepare(JSON.parse(JSON.stringify(current)))), null);
 });
 
 test("基線がない計画への追加は許可し、削除を伴う ID 変更は拒否する", () => {

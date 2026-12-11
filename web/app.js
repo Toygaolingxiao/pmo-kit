@@ -43,7 +43,7 @@ import {
 import { projectHealth } from "./js/domain/project-control.js";
 import { assessManualStatus, currentGovernance, selectManualStatus } from "./js/domain/traceable-control.js";
 import { prepareProjectPlan } from "./js/domain/project-plan.js";
-import { assessBaselineImport } from "./baseline-import.js";
+import { assessBaselineImport, replacementRefusal, saveRefusal } from "./baseline-import.js";
 import { collectPeople, renderTicketBoard } from "./js/components/tickets.js";
 import { renderMasterBoard, readMasterForm } from "./js/components/master-board.js";
 import { applyAction, canChangeWbsStatus, createTicket, QUEUE_LABELS, statusKind, ticketQueues, wbsStatusForPct } from "./js/ticket-fsm.js";
@@ -60,6 +60,7 @@ import {
   slipDays,
 } from "./js/schedule.js";
 import { buildWeeklyReport, weeklyReportContext } from "./js/weekly.js";
+import { listWeeklySnapshots, readWeeklySnapshot, saveWeeklySnapshot, weeklyProjectId } from "./weekly-snapshot.js";
 import { exportPlanBuffer, importPlanBuffer } from "./js/excel-io.js";
 import { assertWbsOrder, duplicateWbsTask, insertWbsTask, moveWbsTask, nextSiblingId } from "./js/wbs-operations.js";
 import { timelineGroupLabel, timelineGroups } from "./js/timeline-scale.js";
@@ -93,8 +94,56 @@ let currentContextMenuTaskId = null;
 // ==========================================
 // 2. 状態同期・Undo / Redo
 // ==========================================
+function readStoredPlan() {
+  const saved = repository.load();
+  if (!saved) return { plan: null };
+  try {
+    return { plan: acceptPlan(JSON.parse(saved.raw)).plan };
+  } catch {
+    return { error: "保存済み計画を確認できません。再読み込みしてください。基線を守るため、この操作は中止しました。" };
+  }
+}
+
+function planForStorage(plan) {
+  return acceptPlan(JSON.parse(JSON.stringify(plan))).plan;
+}
+
+function refuseReplacement(candidate, action) {
+  const stored = readStoredPlan();
+  if (stored.error) {
+    window.alert(stored.error);
+    return true;
+  }
+  const message = replacementRefusal({
+    current: state.plan,
+    stored: stored.plan,
+    candidate,
+    action,
+  });
+  if (!message) return false;
+  window.alert(message);
+  return true;
+}
+
 function persist() {
   if (!state.plan) return;
+  const stored = readStoredPlan();
+  if (stored.error) {
+    showToast(stored.error);
+    return;
+  }
+  let candidate;
+  try {
+    candidate = planForStorage(state.plan);
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : "計画を保存できませんでした");
+    return;
+  }
+  const refusal = saveRefusal(stored.plan, candidate);
+  if (refusal) {
+    showToast(refusal);
+    return;
+  }
   try {
     repository.save(state.plan);
   } catch (error) {
@@ -214,6 +263,7 @@ function appendChange(note) {
 
 function undo() {
   if (!state.snapshots.length) return;
+  if (refuseReplacement(state.snapshots.at(-1), "元に戻す操作")) return;
   const previousMeta = state.plan.meta;
   state.future.push(clone(state.plan));
   state.plan = state.snapshots.pop();
@@ -228,6 +278,7 @@ function undo() {
 
 function redo() {
   if (!state.future.length) return;
+  if (refuseReplacement(state.future.at(-1), "やり直す操作")) return;
   const previousMeta = state.plan.meta;
   state.snapshots.push(clone(state.plan));
   state.plan = state.future.pop();
@@ -344,7 +395,7 @@ function renderOverview() {
   if (derivedEl) derivedEl.textContent = governance.status === "UNKNOWN" ? "未判定" : governance.status;
   const reasonEl = $("#healthReason");
   if (reasonEl) {
-    reasonEl.textContent = `総合は方針・各次元の適用性、完全性、鮮度が未確認のため未判定。旧口径の進捗のみ: ${health.label}。${health.reason}`;
+    reasonEl.textContent = `総合は方針・各次元の適用性、完全性、鮮度が未確認のため未判定。旧口径の進捗のみ: ${health.label}。`;
   }
   const risksEl = $("#governanceRisks");
   if (risksEl) risksEl.textContent = governance.knownRisks.length
@@ -352,18 +403,24 @@ function renderOverview() {
     : "担当・玉持ち不明は現在の記録では検出されていません（網羅性は未確認）。";
   const headline = $("#overviewHeadline");
   if (headline) headline.textContent = overviewHeadline(lateCount, gap);
-  const sub = $("#overviewSub");
-  if (sub) {
-    const elapsedText = `計画消化 ${elapsedPct == null ? "-" : `${elapsedPct}%`}（休日を除く）`;
+  const metrics = $("#overviewMetrics");
+  if (metrics) {
     const baseline = latestBaseline(state.plan);
     const slipped = baseline
       ? leafTasks.filter((task) => {
         const frozen = baseline.tasks.find((row) => row.id === task.id);
         return frozen && slipDays(task.end, frozen.end) > 0;
       }).length
-      : 0;
-    const baselineText = baseline ? `基線 ${baseline.id} から遅れ ${slipped}` : "基線なし";
-    sub.textContent = `実績 ${progressPct == null ? "-" : `${progressPct}%`} · ${elapsedText} · 完了 ${doneCount} · 進行中 ${inProgressCount} · 遅延 ${lateCount} · ${baselineText}`;
+      : null;
+    const cards = [
+      ["実績", progressPct == null ? "-" : `${progressPct}%`],
+      ["計画消化", elapsedPct == null ? "-" : `${elapsedPct}%`, "休日を除く"],
+      ["完了", String(doneCount)],
+      ["進行中", String(inProgressCount)],
+      ["遅延", String(lateCount)],
+      ["基線から遅れ", slipped == null ? "基線なし" : String(slipped)],
+    ];
+    metrics.innerHTML = cards.map(([label, value, note]) => `<article class="metric"><span class="metric-label">${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong>${note ? `<span class="metric-note">${escapeHtml(note)}</span>` : ""}</article>`).join("");
   }
 
   const statuses = state.plan.masters?.statuses || [];
@@ -1448,6 +1505,8 @@ function decideItem(id) {
   showToast("意思決定を決定済みにしました");
 }
 
+let weeklyDraft = null;
+
 function openWeeklyReport() {
   const context = weeklyReportContext(state.plan);
   $("#weeklyStatusDate").value = context.statusDate;
@@ -1455,27 +1514,93 @@ function openWeeklyReport() {
   $("#weeklyPeriodEnd").value = context.periodEnd;
   updateWeeklyReport();
   $("#weeklyDialog").showModal();
+  refreshWeeklySnapshots();
 }
 
 function updateWeeklyReport() {
   try {
-    const markdown = buildWeeklyReport(state.plan, {
+    const context = weeklyReportContext(state.plan, {
       statusDate: $("#weeklyStatusDate").value,
       periodStart: $("#weeklyPeriodStart").value,
       periodEnd: $("#weeklyPeriodEnd").value,
     });
+    const markdown = buildWeeklyReport(state.plan, context);
+    weeklyDraft = { markdown, context };
     $("#weeklyPreview").textContent = markdown;
     $("#weeklyError").textContent = "";
     $("#downloadWeeklyButton").disabled = false;
+    $("#saveWeeklySnapshotButton").disabled = false;
   } catch (error) {
+    weeklyDraft = null;
     $("#weeklyPreview").textContent = "";
     $("#weeklyError").textContent = error.message;
     $("#downloadWeeklyButton").disabled = true;
+    $("#saveWeeklySnapshotButton").disabled = true;
+  }
+}
+
+function renderWeeklySnapshotList(records) {
+  const list = $("#weeklySnapshots");
+  const projectId = weeklyProjectId(state.plan);
+  const items = [];
+  let broken = 0;
+  for (const record of records) {
+    if (!record.ok) {
+      broken += 1;
+      continue;
+    }
+    if (record.projectId !== projectId) continue;
+    const snapshot = record.snapshot;
+    const label = `${snapshot.statusDate} ${snapshot.period.start}–${snapshot.period.end}`;
+    items.push(`<li><button type="button" class="button button-quiet" data-weekly-snapshot="${escapeHtml(record.id)}">原文を取得</button><span>${escapeHtml(label)}</span></li>`);
+  }
+  if (broken) items.push(`<li>検証できない保存データが ${broken} 件あります。削除や上書きはしません。</li>`);
+  list.innerHTML = items.length ? items.join("") : "<li>このプロジェクトの保存済み週次報告はありません。</li>";
+}
+
+async function refreshWeeklySnapshots() {
+  try {
+    renderWeeklySnapshotList(await listWeeklySnapshots());
+  } catch (error) {
+    $("#weeklySnapshots").innerHTML = `<li>${escapeHtml(error.message)}</li>`;
+  }
+}
+
+async function saveCurrentWeeklySnapshot() {
+  if (!weeklyDraft) return;
+  $("#saveWeeklySnapshotButton").disabled = true;
+  try {
+    const saved = await saveWeeklySnapshot({
+      markdown: weeklyDraft.markdown,
+      context: weeklyDraft.context,
+      plan: state.plan,
+    });
+    $("#weeklyError").textContent = "";
+    await refreshWeeklySnapshots();
+    showToast(`週次報告を保存しました。ID ${saved.id}`);
+  } catch (error) {
+    $("#weeklyError").textContent = error.message;
+  } finally {
+    $("#saveWeeklySnapshotButton").disabled = !weeklyDraft;
+  }
+}
+
+async function downloadStoredWeeklySnapshot(id) {
+  try {
+    const stored = await readWeeklySnapshot(id);
+    const blob = new Blob([stored.bytes], { type: stored.mimeType });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = `${id}.md`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  } catch (error) {
+    $("#weeklyError").textContent = error.message;
   }
 }
 
 function downloadWeeklyReport() {
-  const markdown = $("#weeklyPreview").textContent;
+  const markdown = weeklyDraft?.markdown;
   if (!markdown) return;
   const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
   const link = document.createElement("a");
@@ -1826,6 +1951,7 @@ async function showProductVersion() {
 async function loadDevelopmentSample() {
   if (!window.confirm("今の計画を開発サンプルで置き換えます。よろしいですか？")) return;
   const prepared = acceptPlan(await repository.loadSeed());
+  if (refuseReplacement(prepared.plan, "開発サンプルの読み込み")) return;
   recordChange();
   state.plan = prepared.plan;
   appendChange("開発サンプルを読み込み");
@@ -1839,6 +1965,7 @@ async function loadShowcaseSample() {
   const response = await fetch("/examples/showcase/project-plan.json");
   if (!response.ok) throw new Error("半年デモを読み込めませんでした。");
   const prepared = acceptPlan(await response.json());
+  if (refuseReplacement(prepared.plan, "半年デモの読み込み")) return;
   recordChange();
   state.plan = prepared.plan;
   state.collapsed.clear();
@@ -2091,6 +2218,11 @@ $("#excelFile").addEventListener("change", (event) => {
   if (file) importExcelPlan(file);
 });
 $("#downloadWeeklyButton").addEventListener("click", downloadWeeklyReport);
+$("#saveWeeklySnapshotButton").addEventListener("click", saveCurrentWeeklySnapshot);
+$("#weeklySnapshots").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-weekly-snapshot]");
+  if (button) downloadStoredWeeklySnapshot(button.dataset.weeklySnapshot);
+});
 
 // コンテキストメニューのアクション接続
 $("#taskContextMenu").addEventListener("click", (event) => {
