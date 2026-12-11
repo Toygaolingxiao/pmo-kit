@@ -12,7 +12,7 @@
     "excel:export": "node --import tsx src/excel.ts",
     "excel:import": "node --import tsx src/excel.ts",
     "typecheck": "tsc --noEmit --module NodeNext --moduleResolution NodeNext --target ES2022 --allowImportingTsExtensions src/domain/project-control.ts src/domain/project-plan.ts src/render.ts src/excel.ts",
-    "test": "npm run build:domain && node --test web/js/ticket-fsm.test.js web/js/control.test.js web/js/gantt-calc.test.js && node --import tsx --test tests/*.test.ts src/domain/project-plan.test.ts src/domain/project-control.test.ts"
+    "test": "npm run build:domain && node --test web/js/ticket-fsm.test.js web/js/control.test.js web/js/gantt-calc.test.js web/storage.test.js tests/server.test.js && node --import tsx --test tests/*.test.ts src/domain/project-plan.test.ts src/domain/project-control.test.ts"
   },
   "engines": {
     "node": ">=20"

@@ -94,7 +94,8 @@ function escapeHtml(value: string): string {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function writeCsv(path: string, headers: string[], rows: Array<Array<string | number>>) {
@@ -250,9 +251,9 @@ export function renderHtml(plan: Plan): string {
     .map((w) => {
       const tone = statusTone(w.status);
       return `<div class="gantt-row">
-        <div class="gantt-label"><span class="mono">${w.id}</span> ${escapeHtml(w.name)}</div>
+        <div class="gantt-label"><span class="mono">${escapeHtml(w.id)}</span> ${escapeHtml(w.name)}</div>
         <div class="gantt-track">
-          <div class="gantt-bar ${tone}" style="left:${w.left}%;width:${w.width}%" title="${w.start} → ${w.end}"></div>
+          <div class="gantt-bar ${tone}" style="left:${w.left}%;width:${w.width}%" title="${escapeHtml(w.start)} → ${escapeHtml(w.end)}"></div>
         </div>
       </div>`;
     })
@@ -263,12 +264,12 @@ export function renderHtml(plan: Plan): string {
       const indent = "&nbsp;".repeat(Math.max(0, (w.level - 1) * 3));
       const tone = statusTone(w.status);
       return `<tr class="lvl-${w.level}">
-        <td class="mono">${w.id}</td>
+        <td class="mono">${escapeHtml(w.id)}</td>
         <td>${indent}<strong>${escapeHtml(w.name)}</strong>${w.nameJa ? `<div class="ja">${escapeHtml(w.nameJa)}</div>` : ""}</td>
-        <td><span class="pill ${tone}">${statusLabel(w.status)}</span></td>
+        <td><span class="pill ${tone}">${escapeHtml(statusLabel(w.status))}</span></td>
         <td class="num">${w.pct}%</td>
         <td>${escapeHtml(w.owner)}</td>
-        <td class="mono">${w.start}<br/>${w.end}</td>
+        <td class="mono">${escapeHtml(w.start)}<br/>${escapeHtml(w.end)}</td>
         <td class="num">${w.effortDays}</td>
         <td>${escapeHtml(w.deliverable)}${w.acceptance ? `<div class="ja">AC: ${escapeHtml(w.acceptance)}</div>` : ""}</td>
         <td class="mono">${escapeHtml(w.checklistRef)}</td>
@@ -279,17 +280,17 @@ export function renderHtml(plan: Plan): string {
   const milestoneHtml = plan.milestones
     .map(
       (m) => `<div class="ms">
-        <div class="ms-id">${m.id}</div>
-        <div class="ms-date">${m.date}</div>
+        <div class="ms-id">${escapeHtml(m.id)}</div>
+        <div class="ms-date">${escapeHtml(m.date)}</div>
         <div class="ms-name">${escapeHtml(m.name)}</div>
         <div class="ms-exit">${escapeHtml(m.exitCriteria)}</div>
-        <span class="pill ${statusTone(m.status)}">${statusLabel(m.status)}</span>
+        <span class="pill ${statusTone(m.status)}">${escapeHtml(statusLabel(m.status))}</span>
       </div>`,
     )
     .join("\n");
 
   const roleIds = plan.roles.map((r) => r.id);
-  const raciHead = ["Activity", ...roleIds].map((h) => `<th>${h}</th>`).join("");
+  const raciHead = ["Activity", ...roleIds].map((h) => `<th>${escapeHtml(h)}</th>`).join("");
   const raciBody = plan.raci
     .map((row) => {
       const cells = [row.activity, ...roleIds.map((id) => row[id] ?? "—")]
@@ -302,14 +303,14 @@ export function renderHtml(plan: Plan): string {
   const raidBody = plan.raid
     .map(
       (r) => `<tr>
-        <td class="mono">${r.id}</td>
-        <td>${r.type}</td>
+        <td class="mono">${escapeHtml(r.id)}</td>
+        <td>${escapeHtml(r.type)}</td>
         <td>${escapeHtml(r.title)}</td>
-        <td class="center">${r.impact}</td>
-        <td class="center">${r.likelihood}</td>
-        <td>${r.owner}</td>
+        <td class="center">${escapeHtml(r.impact)}</td>
+        <td class="center">${escapeHtml(r.likelihood)}</td>
+        <td>${escapeHtml(r.owner)}</td>
         <td>${escapeHtml(r.response)}</td>
-        <td><span class="pill ${statusTone(r.status)}">${statusLabel(r.status)}</span></td>
+        <td><span class="pill ${statusTone(r.status)}">${escapeHtml(statusLabel(r.status))}</span></td>
       </tr>`,
     )
     .join("\n");
@@ -317,9 +318,9 @@ export function renderHtml(plan: Plan): string {
   const sprintBody = plan.sprints
     .map(
       (s) => `<tr>
-        <td class="mono">${s.id}</td>
+        <td class="mono">${escapeHtml(s.id)}</td>
         <td>${escapeHtml(s.name)}</td>
-        <td class="mono">${s.start} → ${s.end}</td>
+        <td class="mono">${escapeHtml(s.start)} → ${escapeHtml(s.end)}</td>
         <td>${escapeHtml(s.goal)}</td>
       </tr>`,
     )
@@ -427,7 +428,7 @@ export function renderHtml(plan: Plan): string {
       <div class="meta-grid">
         <div class="meta-item"><div class="k">責任者</div><div class="v">${escapeHtml(String(meta.pm || ""))}</div></div>
         <div class="meta-item"><div class="k">基準日</div><div class="v">${escapeHtml(dataDate)}</div></div>
-        <div class="meta-item"><div class="k">計画期間</div><div class="v">${planStart} → ${planEnd}</div></div>
+        <div class="meta-item"><div class="k">計画期間</div><div class="v">${escapeHtml(planStart)} → ${escapeHtml(planEnd)}</div></div>
         <div class="meta-item"><div class="k">ベースライン</div><div class="v">${escapeHtml(String(meta.baseline || ""))}</div></div>
       </div>
       <div class="stats">
@@ -460,7 +461,7 @@ export function renderHtml(plan: Plan): string {
       <h2>4. ガントチャート</h2>
       <p class="section-lead">第 1・第 2 階層だけを描きます。縦線は基準日です。</p>
       <div class="gantt-wrap">
-        <div class="gantt-axis"><span>${planStart}</span><span>基準日 ${dataDate}</span><span>${planEnd}</span></div>
+        <div class="gantt-axis"><span>${escapeHtml(planStart)}</span><span>基準日 ${escapeHtml(dataDate)}</span><span>${escapeHtml(planEnd)}</span></div>
         <div class="today-line"></div>
         ${ganttHtml}
       </div>

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { csvEscape, mdCell, renderHtml, renderMermaid, renderWeekly } from "../src/render.ts";
+import { prepareProjectPlan } from "../src/domain/project-plan.ts";
 
 const plan: any = {
   meta: { projectName: "P", planStart: "2026-01-01", planEnd: "2026-03-31", dataDate: "2026-02-01", overallStatus: "GREEN" },
@@ -33,6 +34,19 @@ test("HTML：計画データのスクリプト文字列はエスケープされ�
   assert.ok(!html.includes("<script>alert(1)</script>"));
   assert.ok(html.includes("&lt;script&gt;"));
   assert.match(html, /lang="ja"/);
+});
+
+test("HTML：検証を通る各表の識別子と RAID 属性もエスケープされる", () => {
+  const payload = `<img src=x onerror=alert(1)>`;
+  const input = structuredClone(plan);
+  input.wbs = [{ ...input.wbs[0], id: payload, dependsOn: [], sprint: "" }];
+  input.milestones[0].id = payload;
+  input.roles = [{ id: payload, title: "担当", person: "GAO", focus: "" }];
+  input.raid[0] = { ...input.raid[0], id: payload, impact: payload, likelihood: payload, owner: payload };
+  input.sprints = [{ id: payload, name: "作業周期", start: "2026-01-01", end: "2026-01-31", goal: "" }];
+  const html = renderHtml(prepareProjectPlan(input).plan);
+  assert.ok(!html.includes(payload));
+  assert.equal(html.split("&lt;img src=x onerror=alert(1)&gt;").length - 1, 9);
 });
 
 test("週次：RAID 表の | はエスケープされ、集計は末端口径で矛盾しない", () => {

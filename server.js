@@ -3,96 +3,131 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const __filename = fileURLToPath(import.meta.url);
-const rootDir = path.dirname(__filename);
+const rootDir = path.dirname(fileURLToPath(import.meta.url));
 const PORT = 4173;
 const HOST = "127.0.0.1";
 
-// 配信しないパス（顧客データ置き場と VCS 内部）。
-const DENIED_PREFIXES = ["/inputs/private/", "/.git/"];
+// 画面から直接または間接的に参照されるファイルだけを公開する。
+const PUBLIC_FILES = new Set([
+  "/web/index.html",
+  "/web/styles.css",
+  "/web/app.js",
+  "/web/repository.js",
+  "/web/js/utils.js",
+  "/web/js/holidays.js",
+  "/web/js/gantt-calc.js",
+  "/web/js/components/wbs-table.js",
+  "/web/js/components/dialogs.js",
+  "/web/js/components/history.js",
+  "/web/js/components/tickets.js",
+  "/web/js/components/master-board.js",
+  "/web/js/domain/project-control.js",
+  "/web/js/domain/project-plan.js",
+  "/web/js/ticket-fsm.js",
+  "/web/js/masters.js",
+  "/web/js/schedule.js",
+  "/web/js/weekly.js",
+  "/web/js/excel-io.js",
+  "/web/js/wbs-operations.js",
+  "/web/js/timeline-scale.js",
+  "/node_modules/exceljs/dist/exceljs.min.js",
+  "/examples/development/project-plan.json",
+  "/examples/showcase/project-plan.json",
+  "/VERSION",
+]);
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",
-  ".mjs": "application/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".svg": "image/svg+xml",
-  ".ico": "image/x-icon",
 };
 
-function isInsideRoot(candidate) {
-  return candidate === rootDir || candidate.startsWith(rootDir + path.sep);
+function respond(res, status, message) {
+  res.writeHead(status, { "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff" });
+  res.end(message);
 }
 
-const server = http.createServer((req, res) => {
-  let reqPath;
-  try {
-    reqPath = decodeURIComponent(req.url.split("?")[0]);
-  } catch {
-    res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
-    res.end("400 Bad Request");
-    return;
-  }
-  if (reqPath === "/" || reqPath === "/web" || reqPath === "/web/") {
-    reqPath = "/web/index.html";
-  }
-
-  if (DENIED_PREFIXES.some((prefix) => reqPath.startsWith(prefix))) {
-    res.writeHead(403);
-    res.end("Forbidden");
-    return;
-  }
-
-  // 正規化してから包含判定する（接頭辞文字列の衝突では判定しない）。
-  const resolved = path.resolve(rootDir, `.${reqPath}`);
-  if (!isInsideRoot(resolved)) {
-    res.writeHead(403);
-    res.end("Forbidden");
-    return;
-  }
-
-  // シンボリックリンク経由の外向き参照も実パスで遮断する。
-  fs.realpath(resolved, (realErr, realPath) => {
-    if (realErr || !isInsideRoot(realPath)) {
-      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
-      res.end("404 Not Found");
+export function createServer({ root = rootDir } = {}) {
+  const realRoot = fs.realpathSync(root);
+  return http.createServer((req, res) => {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      res.setHeader("Allow", "GET, HEAD");
+      respond(res, 405, "許可されていないメソッドです");
       return;
     }
 
-    fs.stat(realPath, (err, stats) => {
-      if (err) {
-        res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
-        res.end("404 Not Found");
+    let reqPath;
+    try {
+      reqPath = decodeURIComponent(req.url.split("?")[0]);
+    } catch {
+      respond(res, 400, "不正なリクエストです");
+      return;
+    }
+
+    // デコード後に区切り文字と移動要素を検査し、正規化による迂回を防ぐ。
+    if (!reqPath.startsWith("/") || reqPath.includes("\\") || reqPath.includes("\0") ||
+        reqPath.split("/").some((part) => part === "." || part === "..")) {
+      respond(res, 403, "アクセスできません");
+      return;
+    }
+    if (reqPath === "/" || reqPath === "/web" || reqPath === "/web/") {
+      reqPath = "/web/index.html";
+    }
+    if (!PUBLIC_FILES.has(reqPath)) {
+      respond(res, 404, "ファイルが見つかりません");
+      return;
+    }
+
+    const resolved = path.join(realRoot, ...reqPath.slice(1).split("/"));
+    fs.realpath(resolved, (realErr, realPath) => {
+      if (realErr) {
+        respond(res, 404, "ファイルが見つかりません");
         return;
       }
 
-      const target = stats.isDirectory() ? path.join(realPath, "index.html") : realPath;
-      const ext = path.extname(target).toLowerCase();
-      const contentType = MIME_TYPES[ext] || "application/octet-stream";
+      // リンク先がルート内でも非公開ファイルなら配信しない。
+      const relative = path.relative(realRoot, realPath);
+      const publicPath = `/${relative.split(path.sep).join("/")}`;
+      if (!relative || path.isAbsolute(relative) || !PUBLIC_FILES.has(publicPath)) {
+        respond(res, 404, "ファイルが見つかりません");
+        return;
+      }
+      fs.stat(realPath, (err, stats) => {
+        if (err || !stats.isFile()) {
+          respond(res, 404, "ファイルが見つかりません");
+          return;
+        }
 
-      const stream = fs.createReadStream(target);
-      stream.on("open", () => {
-        res.writeHead(200, {
-          "Content-Type": contentType,
+        const headers = {
+          "Content-Type": MIME_TYPES[path.extname(realPath).toLowerCase()] || "application/octet-stream",
           "Cache-Control": "no-cache",
           "X-Content-Type-Options": "nosniff",
-        });
-        stream.pipe(res);
-      });
-      stream.on("error", () => {
-        if (!res.headersSent) {
-          res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+        };
+        if (req.method === "HEAD") {
+          res.writeHead(200, headers);
+          res.end();
+          return;
         }
-        res.end("404 Not Found");
+        const stream = fs.createReadStream(realPath);
+        stream.on("open", () => {
+          res.writeHead(200, headers);
+          stream.pipe(res);
+        });
+        stream.on("error", () => {
+          if (!res.headersSent) {
+            respond(res, 404, "ファイルが見つかりません");
+          } else {
+            res.destroy();
+          }
+        });
       });
     });
   });
-});
+}
 
-server.listen(PORT, HOST, () => {
-  console.log(`PMO-kit workbench server running at http://${HOST}:${PORT}/web/`);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  createServer().listen(PORT, HOST, () => {
+    console.log(`PMO-kit ワークベンチ: http://${HOST}:${PORT}/web/`);
+  });
+}

@@ -114,16 +114,80 @@ function downloadPlanFile(plan, filename) {
   URL.revokeObjectURL(link.href);
 }
 
-function confirmSchemaBackup(before) {
+function downloadRawFile(raw, filename) {
+  const blob = new Blob([raw], { type: "application/json" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+function confirmSchemaBackup(snapshot) {
   const dialog = $("#schemaBackupDialog");
   const button = $("#downloadSchemaBackup");
+  dialog.querySelector("h2").textContent = "保存済み計画を更新します";
+  dialog.querySelector("form > p").textContent = "更新前のデータを保存してから開きます。元のデータはブラウザにもバックアップします。";
   dialog.addEventListener("cancel", (event) => event.preventDefault());
   return new Promise((resolve) => {
     button.addEventListener("click", () => {
-      downloadPlanFile(before, "pmo-kit-before-schema-1.json");
+      downloadRawFile(snapshot.raw, "pmo-kit-before-migration.json");
       dialog.close();
       resolve();
     }, { once: true });
+    dialog.showModal();
+  });
+}
+
+function recoverStoredPlan(snapshot, reason) {
+  return new Promise((resolve) => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "task-dialog";
+    dialog.setAttribute("aria-labelledby", "storageRecoveryTitle");
+    dialog.innerHTML = `<div class="dialog-heading"><div><p class="kicker">計画</p><h2 id="storageRecoveryTitle">保存済み計画を開けません</h2></div></div>
+      <p>保存データは削除せずに残しています。元データを保存し、修復済みの計画 JSON を選択してください。サンプルへの自動切り替えは行いません。</p>
+      <p id="storageRecoveryReason"></p>
+      <p><button type="button" class="button button-quiet" id="storageRecoveryDownload">元データを保存</button></p>
+      <label>修復済みの計画 JSON<input type="file" id="storageRecoveryFile" accept=".json,application/json"></label>
+      <p id="storageRecoveryStatus" role="status" aria-live="polite"></p>
+      <div class="dialog-actions"><button type="button" class="button button-dark" id="storageRecoveryRestore">検証して復元</button></div>`;
+    document.body.append(dialog);
+    dialog.querySelector("#storageRecoveryReason").textContent = `保存キー: ${snapshot.key}。理由: ${reason}`;
+    const status = dialog.querySelector("#storageRecoveryStatus");
+    let downloaded = false;
+    dialog.addEventListener("cancel", (event) => event.preventDefault());
+    dialog.querySelector("#storageRecoveryDownload").addEventListener("click", () => {
+      downloadRawFile(snapshot.raw, "pmo-kit-recovery-original.json");
+      downloaded = true;
+      status.textContent = "元データの保存を開始しました。保存先を確認してください。";
+    });
+    const restoreButton = dialog.querySelector("#storageRecoveryRestore");
+    restoreButton.addEventListener("click", async () => {
+      const file = dialog.querySelector("#storageRecoveryFile").files[0];
+      if (!downloaded || !file) {
+        status.textContent = "先に元データを保存し、修復済みの計画 JSON を選択してください。";
+        return;
+      }
+      restoreButton.disabled = true;
+      try {
+        let raw;
+        try {
+          raw = JSON.parse(await file.text());
+        } catch {
+          throw new Error("選択したファイルを JSON として読み込めません。");
+        }
+        acceptPlan(raw);
+        if (!window.confirm("検証済みの計画で復元します。元データはブラウザにもバックアップされます。よろしいですか？")) return;
+        repository.replace(snapshot, raw);
+        dialog.close();
+        dialog.remove();
+        resolve();
+      } catch (error) {
+        status.textContent = `復元できませんでした。元データは変更していません。内容と保存容量を確認してください。${error.message}`;
+      } finally {
+        restoreButton.disabled = false;
+      }
+    });
     dialog.showModal();
   });
 }
@@ -1535,12 +1599,29 @@ async function importPlan(file) {
 }
 
 async function boot() {
-  const saved = repository.load();
-  const raw = saved || await repository.loadSeed();
-  const prepared = acceptPlan(raw);
-  if (saved && prepared.migrated) await confirmSchemaBackup(prepared.before);
+  let saved = repository.load();
+  let prepared;
+  while (saved) {
+    try {
+      let raw;
+      try {
+        raw = JSON.parse(saved.raw);
+      } catch {
+        throw new Error("JSON の形式が正しくありません。");
+      }
+      prepared = acceptPlan(raw);
+      break;
+    } catch (error) {
+      await recoverStoredPlan(saved, error.message);
+      saved = repository.load();
+    }
+  }
+  if (!saved) prepared = acceptPlan(await repository.loadSeed());
+  if (saved && (prepared.migrated || saved.legacy)) {
+    await confirmSchemaBackup(saved);
+    repository.replace(saved, prepared.plan);
+  }
   state.plan = prepared.plan;
-  if (saved && prepared.migrated) repository.save(state.plan);
   state.actor = localStorage.getItem(ACTOR_KEY) || state.plan.meta.pm || "";
   const actorInput = $("#actorInput");
   if (actorInput) actorInput.value = state.actor;
