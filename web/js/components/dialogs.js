@@ -3,10 +3,11 @@
  * タスク編集、休日設定、定例会議・Outlook連携ダイアログを管理します。
  */
 
-import { $, $$, cleanText, dayNumber, isoDate, daysBetween, showToast, clone } from "../utils.js";
+import { $, $$ } from "../utils.js";
 import { canChangeWbsStatus } from "../ticket-fsm.js";
 import { assigneeChoices, assigneeOptionLabel } from "../masters.js";
 import { getJapanHolidays } from "../holidays.js";
+import { calculateMeetingOccurrences } from "./meeting-adapter.js";
 
 /**
  * 次の推奨タスクIDを生成します。
@@ -78,20 +79,39 @@ const WEEKDAY_VALUE = { mon: "1", tue: "2", wed: "3", thu: "4", fri: "5", sat: "
 
 export function openMeetingDialog(state) {
   const meeting = state.plan.calendar?.regularMeetings?.[0] || {};
+  const frequencySelect = $("#meetingFrequency");
+  const frequency = meeting.frequency ?? "weekly";
+  frequencySelect.replaceChildren(...[
+    ["weekly", "毎週"],
+    ["biweekly", "隔週"],
+    ["monthly", "毎月"],
+  ].map(([value, label]) => {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    return option;
+  }));
+  if (!["weekly", "biweekly", "monthly"].includes(frequency)) {
+    const option = document.createElement("option");
+    option.value = frequency;
+    option.textContent = "未対応の繰り返し（選択し直してください）";
+    option.disabled = true;
+    frequencySelect.appendChild(option);
+  }
   $("#meetingName").value = meeting.name || "PMO 週次進捗定例";
-  $("#meetingFrequency").value = meeting.frequency || "weekly";
-  $("#meetingInterval").value = meeting.interval || 1;
-  $("#meetingStartDate").value = meeting.startDate || state.plan.meta.planStart;
-  $("#meetingEndDate").value = meeting.endDate || state.plan.meta.planEnd;
-  $("#meetingCount").value = meeting.count || 8;
-  $("#meetingEndMode").value = meeting.endMode || "date";
+  frequencySelect.value = frequency;
+  $("#meetingInterval").value = meeting.interval ?? 1;
+  $("#meetingStartDate").value = meeting.startDate ?? state.plan.meta.planStart;
+  $("#meetingEndDate").value = meeting.endDate ?? state.plan.meta.planEnd;
+  $("#meetingCount").value = meeting.count ?? 8;
+  $("#meetingEndMode").value = meeting.endMode ?? "date";
   $("#meetingStartTime").value = meeting.startTime || "10:00";
   $("#meetingEndTime").value = meeting.endTime || "11:00";
   $("#meetingLocation").value = meeting.location || "Microsoft Teams / 会議室 A";
   $("#meetingAttendees").value = meeting.attendees || "PMO, 各チームリーダー";
   $("#meetingDescription").value = meeting.description || "進捗確認、課題・リスクの共有および意思決定の確認を行います。";
 
-  const stored = meeting.weekdays?.length ? meeting.weekdays : [meeting.dayOfWeek || "1"];
+  const stored = Array.isArray(meeting.weekdays) ? meeting.weekdays : [meeting.dayOfWeek || "1"];
   const weekdays = new Set(stored.map((value) => WEEKDAY_VALUE[value] || String(value)));
   $$('input[name="meetingWeekday"]').forEach((input) => {
     input.checked = weekdays.has(input.value);
@@ -108,27 +128,29 @@ export function openMeetingDialog(state) {
  * 会議回数と終了日の連動計算
  */
 export function syncMeetingCalculation() {
-  const startDate = $("#meetingStartDate").value;
-  const frequency = $("#meetingFrequency").value;
-  const interval = Math.max(1, Number($("#meetingInterval").value) || 1);
-  const endMode = $("#meetingEndMode").value;
-  if (!startDate) return;
-
-  const stepDays = frequency === "biweekly" ? 14 * interval : (frequency === "monthly" ? 28 * interval : 7 * interval);
-
-  if (endMode === "count") {
-    const count = Math.max(1, Number($("#meetingCount").value) || 1);
-    const endDayNum = dayNumber(startDate) + (count - 1) * stepDays;
-    $("#meetingEndDate").value = isoDate(endDayNum);
-    $("#meetingCalculationHint").textContent = `自動計算: 全 ${count} 回の開催（最終日: ${isoDate(endDayNum)}）`;
-  } else {
-    const endDate = $("#meetingEndDate").value;
-    if (endDate && endDate >= startDate) {
-      const diff = dayNumber(endDate) - dayNumber(startDate);
-      const computedCount = Math.floor(diff / stepDays) + 1;
-      $("#meetingCount").value = Math.max(1, computedCount);
-      $("#meetingCalculationHint").textContent = `自動計算: 期間内に ${computedCount} 回開催予定`;
-    }
+  const frequency = $("#meetingFrequency");
+  const hint = $("#meetingCalculationHint");
+  const input = {
+    startDate: $("#meetingStartDate").value,
+    frequency: frequency.value,
+    interval: $("#meetingInterval").value,
+    endMode: $("#meetingEndMode").value,
+    endDate: $("#meetingEndDate").value,
+    count: $("#meetingCount").value,
+    weekdays: $$('input[name="meetingWeekday"]:checked').map((element) => element.value),
+  };
+  hint.setAttribute("aria-live", "polite");
+  frequency.setCustomValidity("");
+  try {
+    const dates = calculateMeetingOccurrences(input);
+    const policy = input.frequency === "monthly" ? " 指定日がない月は月末に開催します。" : "";
+    hint.textContent = input.endMode === "count"
+      ? `開催予定: 全${dates.length}回（最終日: ${dates[dates.length - 1]}）。${policy}`
+      : `開催予定: 期間内に${dates.length}回。${policy}`;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    frequency.setCustomValidity(error.message);
+    hint.textContent = `開催予定を計算できません: ${error.message}`;
   }
 }
 

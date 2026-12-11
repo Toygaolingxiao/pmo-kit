@@ -87,6 +87,16 @@ test("基線の終了日より後ろなら遅れ日数になる", () => {
   assert.equal(baseline.tasks[0].end, "2026-09-03");
 });
 
+test("基線の番号は既存 ID と衝突せず、欠番と任意の ID を扱う", () => {
+  const plan = {
+    baselines: [{ id: "BL-01" }, { id: "BL-03" }, { id: "既存基線" }],
+    wbs: [],
+  };
+  assert.equal(freezeBaseline(plan, "2026-09-01T00:00:00Z", "担当").id, "BL-02");
+  plan.baselines.push({ id: "BL-02" });
+  assert.equal(freezeBaseline(plan, "2026-09-01T00:00:00Z", "担当").id, "BL-04");
+});
+
 test("露出と期限超過", () => {
   assert.equal(exposureScore("高", "中"), 6);
   assert.equal(exposureScore("未評価", "高"), null);
@@ -116,6 +126,123 @@ test("週次報告に遅延と未決を入れる", () => {
   assert.match(markdown, /方式を決める/);
 });
 
+test("週次は総合未判定と担当不明の赤、旧進捗の入力・重み・除外を明示する", () => {
+  const tasks = [
+    { id: "1", name: "親", start: "2026-09-14", end: "2026-09-18", pct: 0, effortDays: 5, status: "in_progress" },
+    { id: "1.1", name: "子", start: "2026-09-14", end: "2026-09-18", pct: 40, effortDays: 0, status: "in_progress" },
+    { id: "2", name: "保留作業", start: "2026-09-14", end: "2026-09-18", pct: 0, effortDays: 2, status: "deferred" },
+  ];
+  const plan = {
+    meta: { dataDate: "2026-09-16", overallStatus: "GREEN" }, wbs: tasks,
+    tickets: [
+      { id: "T1", status: "todo", assignee: "起票者", reporter: "起票者", ballUnknown: true },
+      { id: "T2", status: "closed", assignee: "", ballUnknown: true },
+    ],
+    raid: [{ id: "R1", status: "open", owner: "" }],
+  };
+  const before = structuredClone(plan);
+  const report = buildWeeklyReport(plan, { generatedAt: "2026-09-16T00:00:00Z", timeZone: "Asia/Tokyo" });
+  assert.match(report, /手入力の状態: GREEN/);
+  assert.match(report, /算出した総合状態: 未判定/);
+  assert.match(report, /旧口径の進捗のみの算出/);
+  assert.match(report, /RED（既知の根拠）: 課題 T1/);
+  assert.match(report, /RED（既知の根拠）: RAID R1/);
+  assert.doesNotMatch(report, /RED（既知の根拠）: 課題 T2/);
+  assert.match(report, /1 親：除外（子作業を持つ親作業）/);
+  assert.match(report, /2 保留作業：除外（保留）/);
+  assert.match(report, /重み 1（工数 0 または未入力の代替）/);
+  assert.match(report, /入力進捗 40%、入力工数 0/);
+  assert.match(report, /状態 進行中、入力進捗/);
+  assert.doesNotMatch(report, /状態 in_progress/);
+  assert.match(report, /重み付き実績 40/);
+  assert.match(report, /意思決定: 未判定/);
+  assert.deepEqual(plan, before);
+});
+
+test("週次の状態マスタの表示名を使用し、利用者入力の HTML と表構文を無害化する", () => {
+  const payload = '<img src=x onerror=alert(1)> &lt;script&gt; |';
+  const plan = {
+    meta: { projectName: payload, pm: payload, dataDate: "2026-09-16" },
+    masters: { statuses: [{ id: "custom", label: payload, kind: "in_progress", color: "#123456" }] },
+    wbs: [{ id: "1", name: payload, start: "2026-09-01", end: "2026-09-10", pct: 10, effortDays: 1, status: "custom", owner: payload }],
+    raid: [{ id: payload, title: payload, impact: payload, likelihood: "高", owner: payload, response: payload, dueDate: "2026-09-10", status: "open" }],
+    decisions: [{ question: payload, decider: payload, dueDate: "2026-09-10", status: "open" }],
+    milestones: [{ date: "2026-09-17", name: payload }],
+    baselines: [{ id: payload, frozenAt: "不正<img>", tasks: [{ id: "1", end: "2026-09-01" }] }],
+  };
+  const report = buildWeeklyReport(plan, { generatedAt: "2026-09-16T00:00:00Z", timeZone: "Asia/Tokyo" });
+  assert.doesNotMatch(report, /<img|<script>/);
+  assert.ok(report.includes("&lt;img src=x onerror=alert\\(1\\)&gt; &amp;lt;script&amp;gt; \\|"));
+  assert.match(report, /状態 &lt;img/);
+  assert.doesNotMatch(report, /状態 custom/);
+  assert.match(report, /\| &lt;img.*\\\| \|/);
+  assert.match(report, /基線作成時刻: 不正&lt;img&gt;/);
+});
+
+test("週次は最新の手入力履歴と状態日の有効性を算出結果と併記する", () => {
+  const plan = {
+    meta: { dataDate: "2026-09-16", overallStatus: "GREEN" }, wbs: [], raid: [], decisions: [],
+    manualStatusHistory: [
+      { status: "RED", reason: "確認待ち", declaredBy: "担当者", effectiveFrom: "2026-09-01", effectiveUntil: "2026-09-15", recordedAt: "2026-09-01T00:00:00Z" },
+    ],
+  };
+  const options = { generatedAt: "2026-09-16T00:00:00Z", timeZone: "Asia/Tokyo" };
+  const report = buildWeeklyReport(plan, options);
+  assert.match(report, /手入力の状態: RED（状態日: 期限切れ、理由: 確認待ち/);
+  assert.match(report, /算出した総合状態: 未判定/);
+  const legacy = buildWeeklyReport({ ...plan, manualStatusHistory: [] }, options);
+  assert.match(legacy, /GREEN（旧値、理由・有効期間・申告者は未記録）/);
+  plan.manualStatusHistory.push({ status: "GREEN", reason: "後日の記録", declaredBy: "担当者", effectiveFrom: "2026-10-01", effectiveUntil: "2026-10-15", recordedAt: "2026-09-10T00:00:00Z" });
+  assert.match(buildWeeklyReport(plan, { ...options, statusDate: "2026-09-10" }), /手入力の状態: RED（状態日: 有効/);
+  assert.match(buildWeeklyReport(plan, options), /手入力の状態: RED（状態日: 期限切れ/);
+});
+
+test("週次は状態日に有効な手入力記録を選び、重複と不在を明示する", () => {
+  const amber = { status: "AMBER", reason: "確認待ち", declaredBy: "担当", effectiveFrom: "2026-09-01", effectiveUntil: "2026-09-10", recordedAt: "2026-09-01T00:00:00Z" };
+  const red = { status: "RED", reason: "対応遅延", declaredBy: "責任者", effectiveFrom: "2026-09-11", effectiveUntil: "2026-09-30", recordedAt: "2026-09-02T00:00:00Z" };
+  const plan = { meta: { dataDate: "2026-09-05" }, wbs: [], raid: [], decisions: [], manualStatusHistory: [amber, red] };
+  const options = { generatedAt: "2026-09-05T00:00:00Z", timeZone: "UTC" };
+  const active = buildWeeklyReport(plan, options);
+  assert.match(active, /手入力の状態: AMBER（状態日: 有効/);
+  assert.doesNotMatch(active, /状態日に有効な手入力記録が .* 件重複/);
+  const overlap = buildWeeklyReport({ ...plan, manualStatusHistory: [amber, { ...red, effectiveFrom: "2026-09-04" }] }, options);
+  assert.match(overlap, /手入力の状態: RED（状態日: 有効/);
+  assert.match(overlap, /有効な手入力記録が 2 件重複.*履歴の末尾/);
+  const expired = buildWeeklyReport(plan, { ...options, statusDate: "2026-10-01" });
+  assert.match(expired, /手入力の状態: RED（状態日: 期限切れ/);
+  assert.match(expired, /状態日に有効な手入力記録はありません/);
+  const upcoming = buildWeeklyReport(plan, { ...options, statusDate: "2026-08-31" });
+  assert.match(upcoming, /手入力の状態: AMBER（状態日: 開始前/);
+  assert.match(upcoming, /状態日に有効な手入力記録はありません/);
+});
+
+test("週次の基線差異は前倒し・遅れ・一致・比較不能を区別する", () => {
+  const task = { status: "todo", pct: 0, effortDays: 1, start: "2026-09-01" };
+  const plan = {
+    meta: { dataDate: "2026-09-05" }, raid: [], decisions: [],
+    wbs: [
+      { ...task, id: "1", name: "前倒し", end: "2026-09-08" },
+      { ...task, id: "2", name: "遅れ", end: "2026-09-12" },
+      { ...task, id: "3", name: "一致", end: "2026-09-10" },
+      { ...task, id: "4", name: "追加", end: "2026-09-10" },
+      { ...task, id: "5", name: "不正日付", end: "2026-09-10" },
+    ],
+    baselines: [{ id: "BL1", frozenAt: "2026-09-01T00:00:00Z", tasks: [
+      { id: "1", end: "2026-09-10" }, { id: "2", end: "2026-09-10" },
+      { id: "3", end: "2026-09-10" }, { id: "5", end: "2026-02-30" },
+    ] }],
+  };
+  const options = { generatedAt: "2026-09-05T00:00:00Z", timeZone: "UTC" };
+  const report = buildWeeklyReport(plan, options);
+  assert.match(report, /1 前倒し（基線から 2 日前倒し/);
+  assert.match(report, /2 遅れ（基線から 2 日遅れ/);
+  assert.match(report, /3 一致（基線から 差なし/);
+  assert.match(report, /4 追加（比較不能: 基線に作業がありません/);
+  assert.match(report, /5 不正日付（比較不能: 計画終了日または基線終了日が未入力・不正/);
+  assert.match(buildWeeklyReport({ ...plan, baselines: [] }, options), /未比較（基線なし）/);
+  assert.match(buildWeeklyReport({ ...plan, wbs: [] }, options), /比較対象の作業がありません/);
+});
+
 test("週次の既定期間は状態日を含む７暦日で年・うるう日を越える", () => {
   const options = { generatedAt: "2024-03-01T00:00:00Z", timeZone: "Asia/Tokyo" };
   assert.deepEqual(
@@ -135,6 +262,10 @@ test("週次の入力不正を項目別に拒否する", () => {
   assert.throws(() => weeklyReportContext(plan, { ...options, periodEnd: "2024-13-01" }), /終了日/);
   assert.throws(() => weeklyReportContext(plan, { ...options, periodStart: "2024-03-02", periodEnd: "2024-03-01" }), /開始日以降/);
   assert.throws(() => weeklyReportContext(plan, { ...options, generatedAt: "2024-03-01T09:00:00" }), /生成時刻/);
+  for (const generatedAt of ["2024-03-01T24:00:00Z", "2024-03-01T09:60:00Z", "2024-03-01T09:00:60Z", "2024-03-01T09:00:00+24:00", "2024-02-30T09:00:00Z"]) {
+    assert.throws(() => weeklyReportContext(plan, { ...options, generatedAt }), /生成時刻/, generatedAt);
+  }
+  assert.equal(weeklyReportContext(plan, { ...options, generatedAt: "2024-02-29T23:59:59.123+09:00" }).generatedAt, "2024-02-29T14:59:59.123Z");
   assert.throws(() => weeklyReportContext(plan, { ...options, timeZone: "Invalid/Zone" }), /タイムゾーン/);
 });
 
@@ -172,10 +303,75 @@ test("基線の時刻は改変せず、時差と欠落を考慮して注意を�
   assert.match(buildWeeklyReport(plan, options), /基線作成時刻: 2026-09-14T09:00:00/);
 });
 
+test("基線の日時は各項目を厳密に検証し、判定不能でも原文を残す", () => {
+  const plan = { meta: { dataDate: "2026-02-28" }, wbs: [], baselines: [{ id: "BL-01", frozenAt: "", tasks: [] }] };
+  const options = { generatedAt: "2026-03-01T00:00:00Z", timeZone: "UTC" };
+  const invalid = [
+    "2026-02-30T00:00:00Z", "2026-02-29T00:00:00Z", "2024-04-31T00:00:00Z",
+    "2026-13-01T00:00:00Z", "2026-00-01T00:00:00Z", "2026-02-00T00:00:00Z",
+    "2026-02-28T24:00:00Z", "2026-02-28T23:60:00Z", "2026-02-28T23:59:60Z",
+    "2026-02-28T23:59:59+24:00", "2026-02-28T23:59:59+09:60",
+    "2026-02-28T23:59:59", "2026-02-28", "2026-02-28 23:59:59Z",
+  ];
+  for (const frozenAt of invalid) {
+    plan.baselines[0].frozenAt = frozenAt;
+    const report = buildWeeklyReport(plan, options);
+    assert.ok(report.includes(`基線作成時刻: ${frozenAt}`), frozenAt);
+    assert.match(report, /タイムゾーンがないか不正.*判定できません/, frozenAt);
+    assert.doesNotMatch(report, /事後設定の基線/, frozenAt);
+  }
+});
+
+test("基線の有効な閏日・時差・小数秒は状態日と比較する", () => {
+  const plan = { meta: { dataDate: "2024-02-29" }, wbs: [], baselines: [{ id: "BL-01", frozenAt: "", tasks: [] }] };
+  const options = { generatedAt: "2024-03-01T00:00:00Z", timeZone: "Asia/Tokyo" };
+  plan.baselines[0].frozenAt = "2024-02-29T23:59:59.123+09:00";
+  let report = buildWeeklyReport(plan, options);
+  assert.match(report, /基線作成時刻: 2024-02-29T23:59:59\.123\+09:00/);
+  assert.doesNotMatch(report, /判定できません|事後設定の基線/);
+  plan.baselines[0].frozenAt = "2024-02-29T15:00:00Z";
+  report = buildWeeklyReport(plan, options);
+  assert.match(report, /基線は状態日より後/);
+  assert.match(report, /基線の設定: 不明/);
+  assert.doesNotMatch(report, /判定できません|回溯基線/);
+  plan.baselines[0].frozenAt = "2024-02-29T12:00:00-03:00";
+  assert.match(buildWeeklyReport(plan, options), /基線は状態日より後/);
+});
+
+test("報告の状態日と基線自身の状態日を混同せず申告内容を表示する", () => {
+  const plan = { meta: { dataDate: "2026-09-10" }, wbs: [], baselines: [{
+    id: "BL-01", frozenAt: "2026-09-14T16:00:00.000Z", statusDate: "2026-09-15",
+    timeZone: "Asia/Tokyo", author: "申告者", retrospectiveReason: "", note: "<備考>", tasks: [],
+  }] };
+  const options = { generatedAt: "2026-09-20T00:00:00Z", timeZone: "UTC" };
+  let report = buildWeeklyReport(plan, options);
+  assert.match(report, /基線は状態日より後/);
+  assert.match(report, /基線の設定: 事後設定ではない/);
+  assert.match(report, /基線の備考: &lt;備考&gt;/);
+  plan.baselines[0].statusDate = "2026-09-14";
+  plan.baselines[0].retrospectiveReason = "承認待ち";
+  report = buildWeeklyReport(plan, options);
+  assert.match(report, /基線の設定: 事後設定\n/);
+  assert.match(report, /基線の事後設定理由: 承認待ち/);
+});
+
 test("遅延も期限超過もない場合、会議で遅延確認を提案しない", () => {
   const report = buildWeeklyReport({ meta: { dataDate: "2026-09-14" }, wbs: [], raid: [], decisions: [] }, { generatedAt: "2026-09-14T00:00:00Z", timeZone: "UTC" });
-  assert.match(report, /確認が必要な期限超過項目や遅延作業はありません/);
+  assert.match(report, /遅延の有無は確認できません/);
   assert.doesNotMatch(report, /遅延作業の回復日を確認する/);
+});
+
+test("基線ずれだけでは遅延確認を提案せず、未決の判断は会議に含める", () => {
+  const report = buildWeeklyReport({
+    meta: { dataDate: "2026-09-14" },
+    wbs: [{ id: "1", name: "完了", start: "2026-09-01", end: "2026-09-20", pct: 100, status: "done" }],
+    baselines: [{ id: "BL-01", frozenAt: "2026-09-01T00:00:00Z", tasks: [{ id: "1", end: "2026-09-18" }] }],
+    decisions: [{ question: "判断", status: "open", dueDate: "2026-09-15" }],
+  }, { generatedAt: "2026-09-14T00:00:00Z", timeZone: "UTC" });
+  assert.match(report, /基線から 2 日遅れ/);
+  assert.match(report, /未決の意思決定を確認する/);
+  assert.doesNotMatch(report, /遅延作業の回復日を確認する/);
+  assert.match(report, /報告期間内の変化: 履歴がないため確認できません/);
 });
 
 test("Excel 往復で課題と基線を落とさない", async () => {

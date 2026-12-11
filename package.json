@@ -9,10 +9,10 @@
     "serve": "npm run build:domain && node server.js",
     "render": "npm run build:domain && node --import tsx src/render.ts",
     "render:development": "npm run build:domain && node --import tsx src/render.ts --in examples/development/project-plan.json --out examples/development/out",
-    "excel:export": "node --import tsx src/excel.ts",
-    "excel:import": "node --import tsx src/excel.ts",
-    "typecheck": "tsc --noEmit --module NodeNext --moduleResolution NodeNext --target ES2022 --allowImportingTsExtensions src/domain/project-control.ts src/domain/project-plan.ts src/render.ts src/excel.ts",
-    "test": "npm run build:domain && node --test web/js/ticket-fsm.test.js web/js/control.test.js web/js/gantt-calc.test.js web/storage.test.js tests/server.test.js && node --import tsx --test tests/*.test.ts src/domain/project-plan.test.ts src/domain/project-control.test.ts"
+    "excel:export": "npm run build:domain && node --import tsx src/excel.ts",
+    "excel:import": "npm run build:domain && node --import tsx src/excel.ts",
+    "typecheck": "tsc -p tsconfig.check.json",
+    "test": "npm run build:domain && node --import tsx --test web/js/ticket-fsm.test.js web/js/control.test.js web/js/gantt-calc.test.js web/js/components/meeting-adapter.test.js web/storage.test.js web/baseline-import.test.js web/report-snapshot-repository.test.js tests/server.test.js && node --import tsx --test tests/excel-fidelity.test.ts tests/excel.test.ts tests/project-control.test.ts tests/render.test.ts tests/report-snapshot-cli.test.ts tests/schedule-health-cli.test.ts tests/showcase.test.ts src/domain/project-plan.test.ts src/domain/project-control.test.ts src/domain/traceable-control.test.ts src/domain/baseline-protection.test.ts src/domain/buffer.test.ts src/domain/calendar-export.test.ts src/domain/change-proposal.test.ts src/domain/critical-path.test.ts src/domain/earned-value.test.ts src/domain/governance-policy.test.ts src/domain/local-backup.test.ts src/domain/meeting-recurrence.test.ts src/domain/plan-diff.test.ts src/domain/probabilistic-forecast.test.ts src/domain/report-snapshot.test.ts src/domain/resource-load.test.ts src/domain/scenario.test.ts src/domain/schedule-health.test.ts src/domain/stage-gate.test.ts src/domain/temporal-history.test.ts"
   },
   "engines": {
     "node": ">=20"

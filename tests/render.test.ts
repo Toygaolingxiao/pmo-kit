@@ -1,7 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { csvEscape, mdCell, renderHtml, renderMermaid, renderWeekly } from "../src/render.ts";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { csvEscape, mdCell, parseArgs, renderHtml, renderMermaid, renderWeekly } from "../src/render.ts";
 import { prepareProjectPlan } from "../src/domain/project-plan.ts";
+import { buildWeeklyReport } from "../web/js/weekly.js";
 
 const plan: any = {
   meta: { projectName: "P", planStart: "2026-01-01", planEnd: "2026-03-31", dataDate: "2026-02-01", overallStatus: "GREEN" },
@@ -57,4 +62,136 @@ test("週次：RAID 表の | はエスケープされ、集計は末端口径で
 
 test("mdCell：改行と | を処理する", () => {
   assert.equal(mdCell("a\nb|c"), "a b\\|c");
+});
+
+test("週次：同じ文脈なら Web と CLI は同一の報告を生成する", () => {
+  const options = { statusDate: "2026-02-02", periodStart: "2026-01-20", periodEnd: "2026-02-01", generatedAt: "2026-02-04T03:04:05Z", timeZone: "Asia/Tokyo" };
+  assert.equal(renderWeekly(plan, options), buildWeeklyReport(plan, options));
+  assert.match(renderWeekly(plan, options), /報告期間: 2026-01-20 から 2026-02-01/);
+});
+
+test("週次：CLI 引数を実際の出力に反映し、不正な入力では出力しない", () => {
+  const out = join(process.cwd(), `weekly-test-${randomUUID()}`);
+  const input = join(process.cwd(), "examples", "development", "project-plan.json");
+  const args = ["--in", input, "--out", out, "--status-date", "2026-02-02", "--period-start", "2026-01-20", "--period-end", "2026-02-01", "--generated-at", "2026-02-04T03:04:05Z", "--time-zone", "Asia/Tokyo"];
+  try {
+    execFileSync(process.execPath, ["--import", "tsx", "src/render.ts", ...args], { cwd: process.cwd() });
+    const output = readFileSync(join(out, "reports", "weekly-status-latest.md"), "utf8");
+    const fixture = prepareProjectPlan(JSON.parse(readFileSync(input, "utf8"))).plan;
+    assert.equal(output, buildWeeklyReport(fixture, parseArgs(args).weeklyOptions));
+    rmSync(out, { recursive: true, force: true });
+    const invalid = spawnSync(process.execPath, ["--import", "tsx", "src/render.ts", ...args, "--period-start", "2026-02-30"], { encoding: "utf8" });
+    assert.notEqual(invalid.status, 0);
+    assert.match(invalid.stderr, /開始日/);
+    assert.throws(() => readFileSync(join(out, "reports", "weekly-status-latest.md")));
+    assert.throws(() => parseArgs(["--in", input, "--time-zone"]), /値を指定/);
+    assert.throws(() => parseArgs(["--in", input, "--unknown", "x"]), /不明な引数/);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test("CLI の概要・週報・JSON は未判定と担当不明の赤を同じ根拠で示す", () => {
+  const dir = join(process.cwd(), `governance-test-${randomUUID()}`);
+  const out = join(dir, "out");
+  const fixture = JSON.parse(readFileSync(join(process.cwd(), "examples", "development", "project-plan.json"), "utf8"));
+  fixture.meta.overallStatus = "GREEN";
+  fixture.tickets[0].ballUnknown = true;
+  fixture.tickets[0].id = "T-RED";
+  fixture.raid[0].id = "<R-RED>";
+  fixture.raid[0].owner = "";
+  try {
+    mkdirSync(dir);
+    const input = join(dir, "plan.json");
+    writeFileSync(input, JSON.stringify(fixture), "utf8");
+    execFileSync(process.execPath, ["--import", "tsx", "src/render.ts", "--in", input, "--out", out,
+      "--generated-at", "2026-10-01T00:00:00Z", "--time-zone", "Asia/Tokyo"], { cwd: process.cwd() });
+    const html = readFileSync(join(out, "plan.html"), "utf8");
+    const report = readFileSync(join(out, "reports", "weekly-status-latest.md"), "utf8");
+    const summary = JSON.parse(readFileSync(join(out, "status-summary.json"), "utf8"));
+    assert.match(html, /手入力 GREEN/);
+    assert.match(html, /総合算出 未判定/);
+    assert.match(html, /旧口径の進捗のみ/);
+    assert.match(html, /RED（既知の根拠）: 課題 T-RED/);
+    assert.ok(html.includes("&lt;R-RED&gt;"));
+    assert.ok(!html.includes("<R-RED>"));
+    assert.match(report, /算出した総合状態: 未判定/);
+    assert.match(report, /RED（既知の根拠）: 課題 T-RED/);
+    assert.ok(report.includes("&lt;R-RED&gt;"));
+    assert.equal(summary.derivedHealth, "UNKNOWN");
+    assert.equal(summary.healthConflict, null);
+    assert.equal(summary.overallStatus, "GREEN");
+    assert.equal(summary.governance.knownRisks[0].status, "RED");
+    assert.equal(summary.progressEvidence.ruleVersion, "project-health-v1");
+    assert.equal(summary.progressEvidence.actualPct, summary.actualPct);
+    assert.equal(summary.legacyProgressStatus, summary.progressEvidence.legacyStatus);
+    assert.ok(Array.isArray(summary.legacyProgressReasons));
+    assert.equal("healthReasons" in summary, false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("CLI と Web の週報は表と各項目の HTML を同じように無害化する", () => {
+  const input = structuredClone(plan);
+  const payload = '<img src=x onerror=alert(1)>';
+  input.meta.projectName = payload;
+  input.raid[0] = { ...input.raid[0], id: payload, title: payload, owner: payload, response: payload };
+  input.decisions = [{ question: payload, decider: payload, status: "open", dueDate: "2026-01-01" }];
+  const options = { statusDate: "2026-02-01", generatedAt: "2026-02-01T00:00:00Z", timeZone: "UTC" };
+  const report = renderWeekly(input, options);
+  assert.equal(report, buildWeeklyReport(input, options));
+  assert.ok(!report.includes(payload));
+  assert.ok(report.includes("&lt;img src=x onerror=alert\\(1\\)&gt;"));
+});
+
+test("CLI の状態日を HTML・週報・JSON の手入力選択に共通適用する", () => {
+  const dir = join(process.cwd(), `manual-status-test-${randomUUID()}`);
+  const out = join(dir, "out");
+  const fixture = JSON.parse(readFileSync(join(process.cwd(), "examples", "development", "project-plan.json"), "utf8"));
+  fixture.meta.overallStatus = "GREEN";
+  fixture.manualStatusHistory = [
+    { status: "RED", reason: "重要<script>", declaredBy: "担当者", effectiveFrom: "2026-09-01", effectiveUntil: "2026-09-20", recordedAt: "2026-09-01T00:00:00Z" },
+    { status: "AMBER", reason: "将来の記録", declaredBy: "責任者", effectiveFrom: "2026-10-01", effectiveUntil: "2026-10-31", recordedAt: "2026-09-15T00:00:00Z" },
+  ];
+  try {
+    mkdirSync(dir);
+    const input = join(dir, "plan.json");
+    writeFileSync(input, JSON.stringify(fixture), "utf8");
+    const generate = (date: string) => {
+      execFileSync(process.execPath, ["--import", "tsx", "src/render.ts", "--in", input, "--out", out,
+        "--status-date", date, "--generated-at", "2026-10-01T00:00:00Z", "--time-zone", "Asia/Tokyo"], { cwd: process.cwd() });
+      return {
+        html: readFileSync(join(out, "plan.html"), "utf8"),
+        weekly: readFileSync(join(out, "reports", "weekly-status-latest.md"), "utf8"),
+        summary: JSON.parse(readFileSync(join(out, "status-summary.json"), "utf8")),
+      };
+    };
+    const active = generate("2026-09-16");
+    assert.match(active.html, /手入力 RED（有効/);
+    assert.match(active.html, /重要&lt;script&gt;/);
+    assert.match(active.weekly, /手入力の状態: RED（状態日: 有効/);
+    assert.equal(active.summary.dataDate, "2026-09-16");
+    assert.equal(active.summary.overallStatus, "RED");
+    assert.equal(active.summary.manualStatus.validity, "effective");
+    assert.equal(active.summary.legacyOverallStatus, "GREEN");
+    assert.equal(active.summary.derivedHealth, "UNKNOWN");
+    const expired = generate("2026-09-25");
+    assert.match(expired.html, /手入力 RED（期限切れ/);
+    assert.match(expired.weekly, /手入力の状態: RED（状態日: 期限切れ/);
+    assert.equal(expired.summary.manualStatus.validity, "expired");
+    assert.equal(expired.summary.legacyProgressConflict, false);
+    const upcoming = generate("2026-08-31");
+    assert.match(upcoming.html, /手入力 RED（開始前/);
+    assert.match(upcoming.weekly, /手入力の状態: RED（状態日: 開始前/);
+    assert.equal(upcoming.summary.manualStatus.validity, "upcoming");
+    delete fixture.manualStatusHistory;
+    writeFileSync(input, JSON.stringify(fixture), "utf8");
+    const legacy = generate("2026-09-16");
+    assert.match(legacy.html, /手入力 GREEN（旧値/);
+    assert.match(legacy.weekly, /GREEN（旧値/);
+    assert.equal(legacy.summary.manualStatus.source, "legacy");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -4,6 +4,32 @@
 
 const CHUNK = 30000;
 
+/**
+ * 読込後の候補と既存計画を比較する。判定関数は呼出元が領域モジュールから渡す。
+ * 読込自体は制限せず、この結果を適用前の確認に利用する。
+ */
+export function compareImportBaselines(existing, candidate, checkBaselineProtection) {
+  if (typeof checkBaselineProtection !== "function") {
+    throw new Error("基線の比較には領域の判定関数が必要です。");
+  }
+  const result = checkBaselineProtection(existing, candidate);
+  const hasGlobalIssue = result.issues.some((issue) => issue.id === null);
+  const conflicted = new Set(result.issues.map((issue) => issue.id));
+  const baselineDescriptor = existing && typeof existing === "object"
+    ? Object.getOwnPropertyDescriptor(existing, "baselines")
+    : undefined;
+  const baselines = baselineDescriptor && "value" in baselineDescriptor && Array.isArray(baselineDescriptor.value)
+    ? baselineDescriptor.value
+    : [];
+  const unchangedIds = hasGlobalIssue ? [] : baselines.flatMap((baseline) => {
+    if (!baseline || typeof baseline !== "object") return [];
+    const descriptor = Object.getOwnPropertyDescriptor(baseline, "id");
+    const id = descriptor && "value" in descriptor ? descriptor.value : undefined;
+    return typeof id === "string" && !conflicted.has(id) ? [id] : [];
+  }).sort();
+  return { ...result, unchangedIds };
+}
+
 function text(value) {
   if (value == null) return "";
   if (value instanceof Date) return value.toISOString().slice(0, 10);

@@ -1,4 +1,5 @@
 import type { ControlTask, ProjectCalendar } from "./project-control.ts";
+import { assessManualStatus, type ManualStatus } from "./traceable-control.ts";
 
 export type PlanStatus =
   | "done"
@@ -87,6 +88,7 @@ export type PlanMasters = {
 export type ProjectPlan = {
   schemaVersion: number;
   meta: Record<string, string | string[]>;
+  manualStatusHistory?: ManualStatus[];
   calendar?: ProjectCalendar;
   org?: {
     sponsor: { name: string; title: string; duties: string[] };
@@ -130,6 +132,10 @@ export type ProjectPlan = {
     id: string;
     frozenAt: string;
     author?: string;
+    statusDate?: string;
+    timeZone?: string;
+    retrospectiveReason?: string;
+    note?: string;
     tasks: Array<{ id: string; start: string; end: string; effortDays?: number }>;
   }>;
   tickets: Ticket[];
@@ -464,6 +470,17 @@ export function validateProjectPlan(input: unknown): ProjectPlan {
   if (meta.overallStatus !== undefined && (typeof meta.overallStatus !== "string" || !OVERALL_STATUSES.has(meta.overallStatus))) {
     fail("meta.overallStatus", "GREEN、AMBER、RED のいずれかを指定してください");
   }
+  if (root.manualStatusHistory !== undefined) {
+    arrayValue(root.manualStatusHistory, "manualStatusHistory").forEach((value, index) => {
+      const path = `manualStatusHistory[${index}]`;
+      const item = record(value, path);
+      for (const field of ["status", "reason", "effectiveFrom", "effectiveUntil", "declaredBy", "recordedAt"] as const) {
+        if (typeof item[field] !== "string") fail(`${path}.${field}`, "文字列を入力してください");
+      }
+      const assessment = assessManualStatus("UNKNOWN", item as ManualStatus, item.effectiveFrom as string);
+      if (!assessment.valid) fail(path, assessment.errors.join("。"));
+    });
+  }
 
   const { masters, statusKinds } = validateMasters(root.masters);
   const org = validateOrg(root.org);
@@ -551,10 +568,43 @@ export function validateProjectPlan(input: unknown): ProjectPlan {
   });
   const baselines = root.baselines === undefined ? [] : arrayValue(root.baselines, "baselines").map((value, index) => {
     const item = record(value, `baselines[${index}]`);
+    const path = `baselines[${index}]`;
+    let provenance = {};
+    if (item.statusDate !== undefined) {
+      const statusDate = dateValue(item.statusDate, `${path}.statusDate`);
+      const frozenAt = stringValue(item.frozenAt, `${path}.frozenAt`);
+      if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(frozenAt)
+        || !Number.isFinite(Date.parse(frozenAt)) || new Date(frozenAt).toISOString() !== frozenAt) {
+        fail(`${path}.frozenAt`, "UTC の正しい日時を指定してください");
+      }
+      const author = stringValue(item.author, `${path}.author`);
+      if (!author.trim()) fail(`${path}.author`, "申告者を入力してください");
+      const timeZone = stringValue(item.timeZone, `${path}.timeZone`);
+      let creationDate: string;
+      try {
+        const parts = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(frozenAt));
+        creationDate = ["year", "month", "day"].map((type) => parts.find((part) => part.type === type)?.value).join("-");
+      } catch {
+        fail(`${path}.timeZone`, "有効なタイムゾーンを指定してください");
+      }
+      const retrospectiveReason = item.retrospectiveReason === undefined ? "" : textValue(item.retrospectiveReason, `${path}.retrospectiveReason`);
+      const note = item.note === undefined ? "" : textValue(item.note, `${path}.note`);
+      if (statusDate < creationDate && !retrospectiveReason.trim()) {
+        fail(`${path}.retrospectiveReason`, "事後設定の理由を入力してください");
+      }
+      provenance = { statusDate, timeZone, retrospectiveReason, note };
+    } else {
+      provenance = {
+        ...(typeof item.timeZone === "string" ? { timeZone: item.timeZone } : {}),
+        ...(typeof item.retrospectiveReason === "string" ? { retrospectiveReason: item.retrospectiveReason } : {}),
+        ...(typeof item.note === "string" ? { note: item.note } : {}),
+      };
+    }
     return {
       id: stringValue(item.id, `baselines[${index}].id`),
       frozenAt: stringValue(item.frozenAt, `baselines[${index}].frozenAt`),
       author: typeof item.author === "string" ? item.author : undefined,
+      ...provenance,
       tasks: arrayValue(item.tasks, `baselines[${index}].tasks`).map((taskValue, taskIndex) => {
         const task = record(taskValue, `baselines[${index}].tasks[${taskIndex}]`);
         const effortDays = task.effortDays === undefined

@@ -13,6 +13,7 @@
 | [design/pmo-kit-2.0.0-review-brief.md](design/pmo-kit-2.0.0-review-brief.md) | 2.0.0 审查快照，含功能、架构和已知风险；不是实时状态 |
 | [design/2026-12-11-external-review-and-remediation.md](design/2026-12-11-external-review-and-remediation.md) | 外部周报评审记录、代码核查及分阶段改修方案 |
 | [design/2026-12-11-full-remediation-plan.md](design/2026-12-11-full-remediation-plan.md) | 经确认的完整实施计划、依赖、兼容性及验收标准 |
+| [design/native-excel-fidelity.md](design/native-excel-fidelity.md) | 原生 Excel 往返的现状、保真范围及限制 |
 | [design/pmo-kit-rebuild-proposal.md](design/pmo-kit-rebuild-proposal.md) | 重构背景及待重新确认的历史方案 |
 
 ## 设计稿，还有效，但不是操作说明

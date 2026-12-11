@@ -12,6 +12,7 @@
 | `meta.projectName` | ✓ | 项目名称 |
 | `meta.planStart` / `planEnd` / `dataDate` | ✓ | `YYYY-MM-DD`。结束日不能早于开始日 |
 | `meta.projectCode` / `pm` / `baseline` / `overallStatus` |  | `baseline` 是这份计划自己的基线名。`overallStatus` 用 `GREEN` / `AMBER` / `RED` |
+| `manualStatusHistory[]` |  | 人工状态记录；每项包含 `status`、`reason`、`effectiveFrom`、`effectiveUntil`、`declaredBy`、`recordedAt`，详见下文 |
 | `calendar` |  | 周末是否当休日、`holidays[]`（`date`，以及 `name`）、`regularMeetings[]` |
 | `milestones[]` | 数组要在 | `id`、`name`、`date`、`status`、`exitCriteria` |
 | `sprints[]` / `roles[]` / `raci[]` | 数组要在 | 可以是空数组 |
@@ -22,6 +23,18 @@
 | `tickets[]` | 可缺，迁移时补成 `[]` | 课题。状态是 `todo` / `in_progress` / `resolved` / `closed` / `cancelled` |
 | `masters` |  | `people[]` 是名字和所属。`statuses[]` 是 id、显示名、颜色、含义 |
 | `changeLog[]` | 可缺，迁移时补成 `[]` | 日期、作者、说明 |
+
+## 人工状态记录
+
+`status` 为 `GREEN`、`AMBER` 或 `RED`；`reason` 和 `declaredBy` 不能为空。`effectiveFrom` 与 `effectiveUntil` 为 `YYYY-MM-DD`，两端均含，结束日不能早于开始日。`recordedAt` 为包含时区偏移或 `Z` 的日期时间。记录中的申告人只是本地声明，并非认证身份。
+
+报告按状态日选择有效记录；旧数据没有历史记录时，`meta.overallStatus` 作为有效性未知的旧值显示，不会自动变成带理由的记录。人工状态不改写计算状态，也不能据此推断历史计划数据已被重建。原生 Excel 通过隐藏的 `PlanJson` 保留这些记录；早期版本可能不认识新字段，交换前应保留原始 JSON 备份。
+
+## 基線の記録
+
+新しい基線は `id`、実際の UTC 作成時刻 `frozenAt`、申告者 `author`、基線の `statusDate`、作成時の IANA `timeZone`、`retrospectiveReason`、`note` と凍結した `tasks[]` を持ちます。申告者は認証済みの本人を意味しません。作成時刻を申告時のタイムゾーンに変換した日より `statusDate` が前の場合、事後設定理由は空白にできません。基線は現在の計画の写しであり、過去の計画を復元しません。
+
+旧形式は状態日や理由がなくても読み込め、事後設定かどうかは不明として扱います。報告の状態日と作成時刻の前後関係は、基線自身の事後設定判定とは別です。ネイティブ Excel ではこれらの追加項目を非表示の `PlanJson` に保持します。基線表には表示されないため、表から新規作成・編集する場合は元 JSON の保管と取込後の確認が必要です。基線凍結時は保存前データをブラウザ内にバックアップし、取消・やり直し履歴を消去します。
 
 ## wbs[]
 

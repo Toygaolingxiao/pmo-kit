@@ -70,6 +70,14 @@ test("画面と依存モジュール、Excel、表示データを配信する", 
   }
   assert.ok(seen.has("/web/js/domain/project-plan.js"));
   assert.ok(seen.has("/web/js/domain/project-control.js"));
+  assert.ok(seen.has("/web/js/domain/traceable-control.js"));
+  assert.ok(seen.has("/web/baseline-import.js"));
+  assert.ok(seen.has("/web/js/components/meeting-adapter.js"));
+  assert.ok(seen.has("/web/js/domain/meeting-recurrence.js"));
+  const baselineModule = await request(server, "/web/js/domain/baseline-protection.js", { body: true });
+  assert.equal(baselineModule.status, 200);
+  assert.match(baselineModule.headers["content-type"], /^application\/javascript/);
+  assert.match(baselineModule.body, /checkBaselineProtection/);
 
   for (const [url, type] of [
     ["/web/styles.css", /^text\/css/],

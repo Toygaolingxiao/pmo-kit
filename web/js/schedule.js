@@ -23,7 +23,9 @@ export function latestBaseline(plan) {
 }
 
 export function freezeBaseline(plan, frozenAt, author) {
-  const next = (plan?.baselines?.length || 0) + 1;
+  const ids = new Set((plan?.baselines || []).map((baseline) => baseline.id));
+  let next = 1;
+  while (ids.has(`BL-${String(next).padStart(2, "0")}`)) next += 1;
   return {
     id: `BL-${String(next).padStart(2, "0")}`,
     frozenAt,

@@ -41,7 +41,9 @@ import {
   renderRaidCards,
 } from "./js/components/history.js";
 import { projectHealth } from "./js/domain/project-control.js";
+import { assessManualStatus, currentGovernance, selectManualStatus } from "./js/domain/traceable-control.js";
 import { prepareProjectPlan } from "./js/domain/project-plan.js";
+import { assessBaselineImport } from "./baseline-import.js";
 import { collectPeople, renderTicketBoard } from "./js/components/tickets.js";
 import { renderMasterBoard, readMasterForm } from "./js/components/master-board.js";
 import { applyAction, canChangeWbsStatus, createTicket, QUEUE_LABELS, statusKind, ticketQueues, wbsStatusForPct } from "./js/ticket-fsm.js";
@@ -271,8 +273,7 @@ function renderOverview() {
   const meta = state.plan.meta;
   const statusDateStr = getStatusDate(state.plan);
 
-  const overallEl = $("#overallStatus");
-  if (overallEl) overallEl.textContent = OVERALL_STATUS_LABELS[meta.overallStatus] || meta.overallStatus || "順調";
+  const manualHistory = state.plan.manualStatusHistory || [];
 
   const dateEl = $("#dataDate");
   if (dateEl) dateEl.textContent = statusDateStr;
@@ -296,6 +297,42 @@ function renderOverview() {
   const inProgressCount = leafTasks.filter((t) => kindOf(t) === "in_progress" || (Number(t.pct) > 0 && Number(t.pct) < 100 && kindOf(t) !== "done")).length;
   const calendar = state.plan.calendar || {};
   const health = projectHealth(tasks, statusDateStr, calendar);
+  const governance = currentGovernance(state.plan);
+  const selectedManual = selectManualStatus(manualHistory, meta.overallStatus, statusDateStr, governance.status);
+  const currentManual = selectedManual.entry;
+  const validityLabels = { effective: "有効", expired: "期限切れ", upcoming: "開始前", unknown: "判定不能", none: "未記録" };
+  const overallEl = $("#overallStatus");
+  if (overallEl) overallEl.textContent = selectedManual.status
+    ? `${OVERALL_STATUS_LABELS[selectedManual.status]}（${selectedManual.source === "legacy" ? "旧値" : validityLabels[selectedManual.validity]}）` : "未入力";
+  const assessmentEl = $("#manualStatusAssessment");
+  if (assessmentEl) {
+    if (currentManual) {
+      const today = assessManualStatus(governance.status, currentManual, localToday());
+      const validity = (result, date) => result.effective ? "有効" : date < currentManual.effectiveFrom ? "開始前" : "期限切れ";
+      assessmentEl.textContent = `基準日: ${validityLabels[selectedManual.validity]}／選択した記録の本日の有効性: ${validity(today, localToday())}。${selectedManual.validity !== "effective" ? "基準日には適用されません。" : selectedManual.conflict ? "算出結果と異なります。" : governance.status === "UNKNOWN" ? "算出結果は未判定です。" : "基準日の算出結果と一致しています。"}`;
+    } else {
+      assessmentEl.textContent = meta.overallStatus ? "旧値には理由・有効期間・申告者の記録がなく、有効性を判定できません。" : "手入力の状態は未記録です。";
+    }
+  }
+  const historyEl = $("#manualStatusHistory");
+  if (historyEl) {
+    historyEl.replaceChildren();
+    for (const entry of [...manualHistory].reverse()) {
+      const item = document.createElement("li");
+      item.textContent = `${OVERALL_STATUS_LABELS[entry.status]}／理由: ${entry.reason}／有効期間: ${entry.effectiveFrom}〜${entry.effectiveUntil}／申告者: ${entry.declaredBy}／記録日時: ${entry.recordedAt}`;
+      historyEl.append(item);
+    }
+    if (meta.overallStatus) {
+      const legacy = document.createElement("li");
+      legacy.textContent = `旧値: ${OVERALL_STATUS_LABELS[meta.overallStatus]}（理由・有効期間・申告者は未記録）`;
+      historyEl.append(legacy);
+    }
+    if (!historyEl.children.length) {
+      const empty = document.createElement("li");
+      empty.textContent = "履歴はありません。";
+      historyEl.append(empty);
+    }
+  }
   const lateCount = health.delayedCount;
   const progressPct = health.actualPct;
   const elapsedPct = health.plannedPct;
@@ -304,16 +341,15 @@ function renderOverview() {
   const kicker = $("#overviewKicker");
   if (kicker) kicker.textContent = `基準日 ${statusDateStr}`;
   const derivedEl = $("#derivedStatus");
-  if (derivedEl) derivedEl.textContent = health.label;
+  if (derivedEl) derivedEl.textContent = governance.status === "UNKNOWN" ? "未判定" : governance.status;
   const reasonEl = $("#healthReason");
   if (reasonEl) {
-    const manual = meta.overallStatus || "";
-    const manualDiffers = manual && manual !== health.status;
-    const note = manualDiffers
-      ? (meta.overallStatusNote || "手入力の状態と算出が違います。違いの理由を計画のメモに残してください。")
-      : "";
-    reasonEl.textContent = note ? `${health.reason} ${note}` : health.reason;
+    reasonEl.textContent = `総合は方針・各次元の適用性、完全性、鮮度が未確認のため未判定。旧口径の進捗のみ: ${health.label}。${health.reason}`;
   }
+  const risksEl = $("#governanceRisks");
+  if (risksEl) risksEl.textContent = governance.knownRisks.length
+    ? governance.knownRisks.flatMap((risk) => risk.reasons.map((reason) => `RED（既知の根拠）: ${reason}`)).join(" / ")
+    : "担当・玉持ち不明は現在の記録では検出されていません（網羅性は未確認）。";
   const headline = $("#overviewHeadline");
   if (headline) headline.textContent = overviewHeadline(lateCount, gap);
   const sub = $("#overviewSub");
@@ -1449,14 +1485,67 @@ function downloadWeeklyReport() {
   URL.revokeObjectURL(link.href);
 }
 
-function freezeCurrentBaseline() {
-  recordChange();
-  const snapshot = freezeBaseline(state.plan, localTimestamp(), state.actor || state.plan.meta.pm || "");
-  state.plan.baselines.push(snapshot);
-  appendChange(`基線 ${snapshot.id} を凍結`);
-  persist();
+function openBaselineDialog() {
+  $("#baselineForm").reset();
+  $("#baselineStatusDate").value = getStatusDate(state.plan);
+  $("#baselineAuthor").value = state.actor || state.plan.meta.pm || "";
+  $("#baselineError").textContent = "";
+  $("#baselineDialog").showModal();
+}
+
+function freezeCurrentBaseline(event) {
+  event.preventDefault();
+  const errorEl = $("#baselineError");
+  if (!$("#baselineConfirm").checked) {
+    errorEl.textContent = "取消・やり直し履歴の消去を確認してください。";
+    $("#baselineConfirm").focus();
+    return;
+  }
+  let candidate;
+  let baseline;
+  try {
+    let snapshot = repository.load();
+    let raw = snapshot ? JSON.parse(snapshot.raw) : clone(state.plan);
+    if (JSON.stringify(acceptPlan(raw).plan) !== JSON.stringify(acceptPlan(state.plan).plan)) {
+      throw new Error("保存済みデータが現在の画面と異なります。再読み込みして確認してください。");
+    }
+    baseline = {
+      ...freezeBaseline(state.plan, new Date().toISOString(), $("#baselineAuthor").value.trim()),
+      statusDate: $("#baselineStatusDate").value,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      retrospectiveReason: $("#baselineReason").value.trim(),
+      note: $("#baselineNote").value.trim(),
+    };
+    raw.baselines = [...(raw.baselines || []), baseline];
+    raw.changeLog = [...(raw.changeLog || []), {
+      version: `1.0.${(raw.changeLog || []).length + 1}`,
+      date: localToday(),
+      author: baseline.author,
+      note: `基線 ${baseline.id} を凍結`,
+    }];
+    candidate = acceptPlan(raw).plan;
+    if (!snapshot) {
+      if (repository.load()) throw new Error("保存済みデータが別の画面で作成されました。再読み込みしてください。");
+      repository.save(state.plan);
+      snapshot = repository.load();
+      if (!snapshot || snapshot.raw !== JSON.stringify(state.plan)) throw new Error("元データの保存を確認できませんでした。");
+    }
+    repository.replace(snapshot, raw);
+    if (repository.load()?.raw !== JSON.stringify(raw)) throw new Error("保存結果を確認できませんでした。再読み込みして確認してください。");
+  } catch (error) {
+    const message = String(error?.message || "不明なエラーが発生しました。")
+      .replace(/計画データの baselines\[\d+\]\.statusDate が不正です/g, "基線の状態日が不正です")
+      .replace(/計画データの baselines\[\d+\]\.author が不正です/g, "申告者が不正です")
+      .replace(/計画データの baselines\[\d+\]\.retrospectiveReason が不正です/g, "事後設定の理由が不正です");
+    errorEl.textContent = `凍結を確認できませんでした。保存データを確認してください。${message}`;
+    return;
+  }
+  state.plan = candidate;
+  state.snapshots = [];
+  state.future = [];
+  $("#baselineDialog").close();
   renderAll();
-  showToast(`基線 ${snapshot.id} を凍結しました。計画日はそのままです。`);
+  showToast(`基線 ${baseline.id} を凍結しました。取消・やり直し履歴は消去されました。`);
 }
 
 async function exportExcelPlan() {
@@ -1472,19 +1561,32 @@ async function exportExcelPlan() {
   showToast("Excel を書き出しました");
 }
 
+function checkImportedBaselines(candidate) {
+  const result = assessBaselineImport(state.plan, candidate);
+  if (!result.allowed) {
+    window.alert(result.message);
+    return null;
+  }
+  return result;
+}
+
 async function importExcelPlan(file) {
   const ExcelJS = globalThis.ExcelJS;
   if (!ExcelJS) return showToast("Excel ライブラリを読み込めませんでした");
   try {
     const restored = await importPlanBuffer(ExcelJS, await file.arrayBuffer());
     const prepared = acceptPlan(restored);
+    const baselineCheck = checkImportedBaselines(prepared.plan);
+    if (!baselineCheck) return;
     if (prepared.migrated) downloadPlanFile(prepared.before, `${file.name.replace(/\.xlsx$/i, "")}-before-schema-1.json`);
     recordChange();
     state.plan = prepared.plan;
     appendChange(`Excel「${file.name}」を取り込み`);
     persist();
     renderAll();
-    showToast("Excel を取り込みました");
+    showToast(baselineCheck.addedIds.length
+      ? "Excel を取り込みました。追加基線の回溯理由は確認していません。"
+      : "Excel を取り込みました");
   } catch (error) {
     showToast(error instanceof Error ? error.message : "Excel を読み込めませんでした");
   }
@@ -1564,6 +1666,49 @@ function saveTicketForm(event) {
   showToast("課題を起票しました");
 }
 
+function saveManualStatus(event) {
+  event.preventDefault();
+  const errorEl = $("#manualStatusError");
+  const entry = {
+    status: $("#manualStatusValue").value,
+    reason: $("#manualStatusReason").value.trim(),
+    effectiveFrom: $("#manualStatusFrom").value,
+    effectiveUntil: $("#manualStatusUntil").value,
+    declaredBy: $("#manualStatusDeclarer").value.trim(),
+    recordedAt: new Date().toISOString(),
+  };
+  const assessment = assessManualStatus(currentGovernance(state.plan).status, entry, getStatusDate(state.plan));
+  if (!assessment.valid) {
+    errorEl.textContent = assessment.errors.join("。");
+    return;
+  }
+  try {
+    const snapshot = repository.load();
+    let raw = clone(state.plan);
+    if (snapshot) {
+      raw = JSON.parse(snapshot.raw);
+      const stored = acceptPlan(raw).plan;
+      if (JSON.stringify(stored) !== JSON.stringify(state.plan)) {
+        throw new Error("保存済みデータが現在の画面と異なります。再読み込みして確認してください。");
+      }
+    }
+    raw.manualStatusHistory = [...(raw.manualStatusHistory || []), entry];
+    const candidate = acceptPlan(raw).plan;
+    if (snapshot) repository.replace(snapshot, raw);
+    else repository.save(raw);
+    state.plan = candidate;
+    state.snapshots = [];
+    state.future = [];
+    updateHistoryButtons();
+    errorEl.textContent = "";
+    event.target.reset();
+    renderAll();
+    showToast("手入力状態を記録しました。以前の操作の取消履歴は消去されました。");
+  } catch (error) {
+    errorEl.textContent = `記録できませんでした。計画は変更していません。${error.message}`;
+  }
+}
+
 function setRange(mode) {
   if (mode === "project") {
     state.rangeDays = daysBetween(state.plan.meta.planStart, state.plan.meta.planEnd);
@@ -1607,13 +1752,17 @@ async function importPlan(file) {
   try {
     const imported = JSON.parse(await file.text());
     const prepared = acceptPlan(imported);
+    const baselineCheck = checkImportedBaselines(prepared.plan);
+    if (!baselineCheck) return;
     if (prepared.migrated) downloadPlanFile(prepared.before, `${file.name.replace(/\.json$/i, "")}-before-schema-1.json`);
     recordChange();
     state.plan = prepared.plan;
     appendChange("計画データを取り込み");
     persist();
     renderAll();
-    showToast("計画データを取り込みました");
+    showToast(baselineCheck.addedIds.length
+      ? "計画データを取り込みました。追加基線の回溯理由は確認していません。"
+      : "計画データを取り込みました");
   } catch (error) {
     showToast(`計画データの取り込みに失敗しました: ${error.message}`);
   }
@@ -1748,7 +1897,11 @@ $("#redoButton").addEventListener("click", redo);
 $("#newTaskButton").addEventListener("click", () => openTaskEditDialog(state));
 $("#taskForm").addEventListener("submit", saveTaskForm);
 $("#importButton").addEventListener("click", () => $("#importFile").click());
-$("#importFile").addEventListener("change", (event) => event.target.files[0] && importPlan(event.target.files[0]));
+$("#importFile").addEventListener("change", (event) => {
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  if (file) importPlan(file);
+});
 $("#taskFilter").addEventListener("change", (event) => { state.filter = event.target.value; renderWbs(); });
 $("#rangeSelect").addEventListener("change", (event) => setRange(event.target.value));
 $("#timelineScale").addEventListener("change", (event) => {
@@ -1915,6 +2068,8 @@ $("#addDecisionButton").addEventListener("click", () => {
   $("#decisionDialog").showModal();
 });
 $("#decisionForm").addEventListener("submit", saveDecisionForm);
+$("#manualStatusForm").addEventListener("submit", saveManualStatus);
+$("#manualStatusForm").addEventListener("reset", () => { $("#manualStatusError").textContent = ""; });
 $("#weeklyReportButton").addEventListener("click", openWeeklyReport);
 $("#weeklyStatusDate").addEventListener("change", () => {
   try {
@@ -1926,7 +2081,8 @@ $("#weeklyStatusDate").addEventListener("change", () => {
 });
 $("#weeklyPeriodStart").addEventListener("input", updateWeeklyReport);
 $("#weeklyPeriodEnd").addEventListener("input", updateWeeklyReport);
-$("#freezeBaselineButton").addEventListener("click", freezeCurrentBaseline);
+$("#freezeBaselineButton").addEventListener("click", openBaselineDialog);
+$("#baselineForm").addEventListener("submit", freezeCurrentBaseline);
 $("#excelExportButton").addEventListener("click", exportExcelPlan);
 $("#excelImportButton").addEventListener("click", () => $("#excelFile").click());
 $("#excelFile").addEventListener("change", (event) => {

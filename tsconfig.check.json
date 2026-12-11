@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "skipLibCheck": true
+  },
+  "include": ["src/**/*.ts", "tests/excel-fidelity.test.ts", "tests/report-snapshot-cli.test.ts", "tests/schedule-health-cli.test.ts"],
+  "exclude": ["src/domain/project-plan.test.ts", "src/domain/project-control.test.ts"]
+}

@@ -14,6 +14,7 @@ import {
   taskHealth,
 } from "./domain/project-control.ts";
 import { prepareProjectPlan, type PlanStatus, type ProjectPlan, type WbsTask } from "./domain/project-plan.ts";
+import { currentGovernance, progressEvidence, selectManualStatus } from "./domain/traceable-control.ts";
 import { buildWeeklyReport, weeklyReportContext } from "../web/js/weekly.js";
 
 type Status = PlanStatus;
@@ -188,25 +189,31 @@ export function renderWeekly(plan: Plan, options: WeeklyOptions = {}): string {
   return buildWeeklyReport(plan, options);
 }
 
-export function renderHtml(plan: Plan): string {
+export function renderHtml(plan: Plan, statusDate?: string): string {
   const meta = plan.meta;
   const planStart = String(meta.planStart);
   const planEnd = String(meta.planEnd);
-  const dataDate = String(meta.dataDate);
+  const dataDate = statusDate ?? String(meta.dataDate);
   const origin = parseDay(planStart);
   const totalDays = daysBetween(planStart, planEnd);
   const todayPct = Math.min(100, Math.max(0, ((parseDay(dataDate) - origin) / totalDays) * 100));
 
   const leaves = leafTasks(plan.wbs);
   const health = projectHealth(plan.wbs, dataDate, plan.calendar);
+  const governance = currentGovernance(plan);
   const done = leaves.filter((w) => w.status === "done").length;
   const wip = leaves.filter((w) => w.status === "in_progress").length;
   const todo = leaves.filter((w) => w.status === "todo").length;
   const deferred = leaves.filter((w) => w.status === "deferred").length;
 
-  const overall = String(meta.overallStatus || "GREEN");
+  const manual = selectManualStatus(plan.manualStatusHistory, meta.overallStatus, dataDate, governance.status);
+  const validityLabels = { effective: "有効", expired: "期限切れ", upcoming: "開始前", unknown: "判定不能", none: "未記録" };
+  const overall = manual.status || "未入力";
+  const manualDescription = manual.entry
+    ? `${validityLabels[manual.validity]}、理由: ${manual.entry.reason}、有効期間: ${manual.entry.effectiveFrom} から ${manual.entry.effectiveUntil}、申告者: ${manual.entry.declaredBy}、記録日時: ${manual.entry.recordedAt}`
+    : manual.source === "legacy" ? "旧値、理由・有効期間・申告者は未記録" : "未記録";
   const overallClass =
-    overall === "GREEN" ? "ok" : overall === "AMBER" ? "warn" : "risk";
+    overall === "GREEN" ? "ok" : overall === "AMBER" ? "warn" : overall === "RED" ? "risk" : "muted";
 
   const org = plan.org;
   const orgHtml = org
@@ -414,10 +421,11 @@ export function renderHtml(plan: Plan): string {
     <div class="actions"><button onclick="window.print()">印刷 / PDF 保存</button></div>
     <header class="cover">
       <p class="eyebrow">pmo-kit</p>
-      <div class="banner"><span class="pill ${overallClass}">手入力 ${escapeHtml(overall)}</span><span class="pill ${health.status === "GREEN" ? "ok" : health.status === "AMBER" ? "warn" : health.status === "RED" ? "risk" : "muted"}">算出 ${escapeHtml(health.label)}</span></div>
+      <div class="banner"><span class="pill ${overallClass}">手入力 ${escapeHtml(overall)}（${escapeHtml(manualDescription)}）</span><span class="pill muted">総合算出 未判定</span></div>
       <h1>${escapeHtml(String(meta.projectName || ""))}</h1>
       <p class="sub">${escapeHtml(String(meta.baseline || ""))} · 基準日 ${escapeHtml(dataDate)}</p>
-      <p class="sub">${escapeHtml(health.reason)}</p>
+      <p class="sub">総合は方針・各次元の適用性、完全性、鮮度が未確認のため未判定。旧口径の進捗のみ: ${escapeHtml(health.label)}。${escapeHtml(health.reason)}</p>
+      ${governance.knownRisks.map((risk) => risk.reasons.map((reason) => `<p class="pill risk">RED（既知の根拠）: ${escapeHtml(reason)}</p>`).join("")).join("")}
       <div class="meta-grid">
         <div class="meta-item"><div class="k">責任者</div><div class="v">${escapeHtml(String(meta.pm || ""))}</div></div>
         <div class="meta-item"><div class="k">基準日</div><div class="v">${escapeHtml(dataDate)}</div></div>
@@ -526,24 +534,34 @@ async function main() {
   );
 
   writeFileSync(join(outDir, "gantt.mmd"), renderMermaid(plan), "utf8");
-  writeFileSync(join(outDir, "plan.html"), renderHtml(plan), "utf8");
+  writeFileSync(join(outDir, "plan.html"), renderHtml(plan, reportContext.statusDate), "utf8");
   writeFileSync(join(outDir, "reports", "weekly-status-latest.md"), renderWeekly(plan, reportContext), "utf8");
 
-  const dataDate = String(plan.meta.dataDate);
+  const dataDate = reportContext.statusDate;
   const health = projectHealth(plan.wbs, dataDate, plan.calendar);
   const healthReport = deriveHealthReport(plan.wbs, dataDate, plan.calendar);
+  const governance = currentGovernance(plan);
+  const manualStatus = selectManualStatus(plan.manualStatusHistory, plan.meta.overallStatus, dataDate, governance.status);
+  const progress = progressEvidence(plan.wbs, dataDate, plan.calendar);
   const leaves = leafTasks(plan.wbs);
   writeFileSync(
     join(outDir, "status-summary.json"),
     `${JSON.stringify(
       {
         dataDate,
-        overallStatus: plan.meta.overallStatus,
+        overallStatus: manualStatus.status,
+        manualStatus,
+        legacyOverallStatus: plan.meta.overallStatus ?? null,
         baseline: plan.meta.baseline,
-        derivedHealth: health.status,
-        derivedReason: health.reason,
-        healthReasons: healthReport.reasons,
-        healthConflict: Boolean(plan.meta.overallStatus) && plan.meta.overallStatus !== health.status,
+        derivedHealth: governance.status,
+        derivedReason: "方針・各次元の適用性、完全性、鮮度が未確認です",
+        governance,
+        legacyProgressStatus: health.status,
+        legacyProgressReason: health.reason,
+        progressEvidence: progress,
+        legacyProgressReasons: healthReport.reasons,
+        healthConflict: null,
+        legacyProgressConflict: manualStatus.validity === "effective" && manualStatus.status !== health.status && health.status !== "UNKNOWN",
         plannedPct: health.plannedPct,
         actualPct: health.actualPct,
         variancePct: health.variancePct,

@@ -195,6 +195,16 @@ button {
   box-shadow: 0 0 6px rgba(16, 185, 129, 0.5);
 }
 
+.status-dot {
+  background: #64748b;
+  box-shadow: none;
+}
+
+.governance-risk {
+  color: #b91c1c;
+  font-weight: 700;
+}
+
 .button {
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -1599,9 +1609,21 @@ main:has([data-panel="wbs"].active) .project-strip {
 
 .form-grid input:focus,
 .form-grid select:focus,
-.form-grid textarea:focus {
+.form-grid textarea:focus,
+.task-dialog form > label input:focus-visible,
+.task-dialog form > label textarea:focus-visible {
   outline: 2px solid var(--accent-border);
   border-color: var(--accent);
+}
+
+.task-dialog form > label.baseline-confirm {
+  flex-direction: row;
+  align-items: center;
+  margin-top: 16px;
+}
+
+.baseline-confirm input {
+  flex: none;
 }
 
 .span-2 {
