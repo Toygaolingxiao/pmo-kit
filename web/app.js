@@ -43,7 +43,7 @@ import {
 import { projectHealth } from "./js/domain/project-control.js";
 import { assessManualStatus, currentGovernance, selectManualStatus } from "./js/domain/traceable-control.js";
 import { prepareProjectPlan } from "./js/domain/project-plan.js";
-import { assessBaselineImport } from "./baseline-import.js";
+import { assessBaselineImport, replacementRefusal, saveRefusal } from "./baseline-import.js";
 import { collectPeople, renderTicketBoard } from "./js/components/tickets.js";
 import { renderMasterBoard, readMasterForm } from "./js/components/master-board.js";
 import { applyAction, canChangeWbsStatus, createTicket, QUEUE_LABELS, statusKind, ticketQueues, wbsStatusForPct } from "./js/ticket-fsm.js";
@@ -93,8 +93,56 @@ let currentContextMenuTaskId = null;
 // ==========================================
 // 2. 状態同期・Undo / Redo
 // ==========================================
+function readStoredPlan() {
+  const saved = repository.load();
+  if (!saved) return { plan: null };
+  try {
+    return { plan: acceptPlan(JSON.parse(saved.raw)).plan };
+  } catch {
+    return { error: "保存済み計画を確認できません。再読み込みしてください。基線を守るため、この操作は中止しました。" };
+  }
+}
+
+function planForStorage(plan) {
+  return acceptPlan(JSON.parse(JSON.stringify(plan))).plan;
+}
+
+function refuseReplacement(candidate, action) {
+  const stored = readStoredPlan();
+  if (stored.error) {
+    window.alert(stored.error);
+    return true;
+  }
+  const message = replacementRefusal({
+    current: state.plan,
+    stored: stored.plan,
+    candidate,
+    action,
+  });
+  if (!message) return false;
+  window.alert(message);
+  return true;
+}
+
 function persist() {
   if (!state.plan) return;
+  const stored = readStoredPlan();
+  if (stored.error) {
+    showToast(stored.error);
+    return;
+  }
+  let candidate;
+  try {
+    candidate = planForStorage(state.plan);
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : "計画を保存できませんでした");
+    return;
+  }
+  const refusal = saveRefusal(stored.plan, candidate);
+  if (refusal) {
+    showToast(refusal);
+    return;
+  }
   try {
     repository.save(state.plan);
   } catch (error) {
@@ -214,6 +262,7 @@ function appendChange(note) {
 
 function undo() {
   if (!state.snapshots.length) return;
+  if (refuseReplacement(state.snapshots.at(-1), "元に戻す操作")) return;
   const previousMeta = state.plan.meta;
   state.future.push(clone(state.plan));
   state.plan = state.snapshots.pop();
@@ -228,6 +277,7 @@ function undo() {
 
 function redo() {
   if (!state.future.length) return;
+  if (refuseReplacement(state.future.at(-1), "やり直す操作")) return;
   const previousMeta = state.plan.meta;
   state.snapshots.push(clone(state.plan));
   state.plan = state.future.pop();
@@ -1826,6 +1876,7 @@ async function showProductVersion() {
 async function loadDevelopmentSample() {
   if (!window.confirm("今の計画を開発サンプルで置き換えます。よろしいですか？")) return;
   const prepared = acceptPlan(await repository.loadSeed());
+  if (refuseReplacement(prepared.plan, "開発サンプルの読み込み")) return;
   recordChange();
   state.plan = prepared.plan;
   appendChange("開発サンプルを読み込み");
@@ -1839,6 +1890,7 @@ async function loadShowcaseSample() {
   const response = await fetch("/examples/showcase/project-plan.json");
   if (!response.ok) throw new Error("半年デモを読み込めませんでした。");
   const prepared = acceptPlan(await response.json());
+  if (refuseReplacement(prepared.plan, "半年デモの読み込み")) return;
   recordChange();
   state.plan = prepared.plan;
   state.collapsed.clear();
