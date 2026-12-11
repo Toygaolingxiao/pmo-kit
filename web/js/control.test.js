@@ -13,6 +13,7 @@ import {
   slipDays,
 } from "./schedule.js";
 import { buildWeeklyReport, weeklyReportContext } from "./weekly.js";
+import { baselineSlipCounts, naturalMonth, naturalWeek, rollingWindow } from "./report-period.js";
 import { assertWbsOrder, duplicateWbsTask, insertWbsTask, moveWbsTask, nextSiblingId } from "./wbs-operations.js";
 import { timelineGroupLabel, timelineGroups } from "./timeline-scale.js";
 import { dayNumber, isoDate } from "./utils.js";
@@ -243,15 +244,35 @@ test("週次の基線差異は前倒し・遅れ・一致・比較不能を区�
   assert.match(buildWeeklyReport({ ...plan, wbs: [] }, options), /比較対象の作業がありません/);
 });
 
-test("週次の既定期間は状態日を含む７暦日で年・うるう日を越える", () => {
-  const options = { generatedAt: "2024-03-01T00:00:00Z", timeZone: "Asia/Tokyo" };
+test("週次の既定は状態日を含む自然週で、月曜から日曜", () => {
+  const options = { generatedAt: "2026-12-11T00:00:00Z", timeZone: "Asia/Tokyo" };
+  const pick = (context) => (({ statusDate, periodKind, periodStart, periodEnd }) => ({ statusDate, periodKind, periodStart, periodEnd }))(context);
   assert.deepEqual(
-    (({ statusDate, periodStart, periodEnd }) => ({ statusDate, periodStart, periodEnd }))(weeklyReportContext({ meta: { dataDate: "2024-03-01" } }, options)),
-    { statusDate: "2024-03-01", periodStart: "2024-02-24", periodEnd: "2024-03-01" },
+    pick(weeklyReportContext({ meta: { dataDate: "2026-12-11" } }, options)),
+    { statusDate: "2026-12-11", periodKind: "week", periodStart: "2026-12-07", periodEnd: "2026-12-13" },
   );
-  assert.equal(weeklyReportContext({ meta: { dataDate: "2026-01-03" } }, options).periodStart, "2025-12-28");
-  assert.equal(weeklyReportContext({}, options).statusDate, "2024-03-01");
-  assert.equal(weeklyReportContext({}, { ...options, timeZone: "America/Los_Angeles" }).statusDate, "2024-02-29");
+  assert.deepEqual(naturalWeek("2026-12-07"), { start: "2026-12-07", end: "2026-12-13" });
+  assert.deepEqual(naturalWeek("2026-12-13"), { start: "2026-12-07", end: "2026-12-13" });
+  assert.deepEqual(naturalWeek("2026-01-01"), { start: "2025-12-29", end: "2026-01-04" });
+  assert.deepEqual(naturalMonth("2024-02-29"), { start: "2024-02-01", end: "2024-02-29" });
+  assert.deepEqual(naturalMonth("2026-12-11"), { start: "2026-12-01", end: "2026-12-31" });
+  assert.deepEqual(
+    pick(weeklyReportContext({ meta: { dataDate: "2026-12-11" } }, { ...options, periodKind: "month" })),
+    { statusDate: "2026-12-11", periodKind: "month", periodStart: "2026-12-01", periodEnd: "2026-12-31" },
+  );
+  assert.deepEqual(rollingWindow("2024-03-01"), { start: "2024-02-24", end: "2024-03-01" });
+  assert.equal(weeklyReportContext({ meta: { dataDate: "2026-01-03" } }, { ...options, periodKind: "rolling" }).periodStart, "2025-12-28");
+  assert.equal(weeklyReportContext({ meta: { dataDate: "2024-03-01" } }, { ...options, periodStart: "2024-02-24", periodEnd: "2024-03-01" }).periodKind, "rolling");
+  assert.throws(() => weeklyReportContext({ meta: { dataDate: "2026-12-11" } }, { ...options, periodKind: "week", periodStart: "2026-12-01" }), /任意期間/);
+  assert.throws(() => weeklyReportContext({ meta: { dataDate: "2026-12-11" } }, { ...options, periodKind: "quarter" }), /区切り/);
+  assert.equal(weeklyReportContext({}, options).statusDate, "2026-12-11");
+  assert.equal(weeklyReportContext({}, { generatedAt: "2024-03-01T00:00:00Z", timeZone: "America/Los_Angeles" }).statusDate, "2024-02-29");
+  const slip = baselineSlipCounts({
+    wbs: [{ id: "1", end: "2026-09-12" }, { id: "2", end: "2026-09-08" }, { id: "3", end: "2026-09-10" }],
+    baselines: [{ id: "BL", tasks: [{ id: "1", end: "2026-09-10" }, { id: "2", end: "2026-09-10" }, { id: "3", end: "2026-09-10" }] }],
+  });
+  assert.deepEqual(slip, { behind: 1, ahead: 1, same: 1, unknown: 0 });
+  assert.equal(baselineSlipCounts({ wbs: [], baselines: [] }), null);
 });
 
 test("週次の入力不正を項目別に拒否する", () => {

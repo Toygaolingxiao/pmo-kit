@@ -20,13 +20,16 @@ import { buildWeeklyReport, weeklyReportContext } from "../web/js/weekly.js";
 type Status = PlanStatus;
 type Plan = ProjectPlan;
 
-type WeeklyOptions = { statusDate?: string; periodStart?: string; periodEnd?: string; generatedAt?: string; timeZone?: string };
+type WeeklyOptions = { statusDate?: string; periodStart?: string; periodEnd?: string; periodKind?: string; generatedAt?: string; timeZone?: string };
 
 function usage(): never {
   console.error(`使用方法:
   npx tsx src/render.ts --in <project-plan.json> [--out <dir>]
-    [--status-date <YYYY-MM-DD>] [--period-start <YYYY-MM-DD>] [--period-end <YYYY-MM-DD>]
+    [--status-date <YYYY-MM-DD>] [--period-kind week|month|rolling]
+    [--period-start <YYYY-MM-DD>] [--period-end <YYYY-MM-DD>]
     [--generated-at <タイムゾーン付き日時>] [--time-zone <IANA名>]
+  週次の既定は状態日を含む自然週（月曜から日曜）です。
+  自然月は --period-kind month、任意期間は --period-kind rolling と開始日・終了日です。
 
 出力先の既定値: 計画ファイルのディレクトリ内の out
 `);
@@ -38,7 +41,7 @@ export function parseArgs(argv: string[]): { planPath: string; outDir: string; w
   let outDir = "";
   const weeklyOptions: WeeklyOptions = {};
   const weeklyFlags: Record<string, keyof WeeklyOptions> = {
-    "--status-date": "statusDate", "--period-start": "periodStart", "--period-end": "periodEnd",
+    "--status-date": "statusDate", "--period-kind": "periodKind", "--period-start": "periodStart", "--period-end": "periodEnd",
     "--generated-at": "generatedAt", "--time-zone": "timeZone",
   };
   for (let i = 0; i < argv.length; i++) {

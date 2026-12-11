@@ -7,6 +7,7 @@ import { currentGovernance, CURRENT_GOVERNANCE_DIMENSIONS, progressEvidence, sel
 import { ticketQueues, QUEUE_LABELS } from "./ticket-fsm.js";
 import { daysPast, exposureScore, isOverdue, latestBaseline, slipDays } from "./schedule.js";
 import { normalizeMasters, statusRecord } from "./masters.js";
+import { REPORT_KIND_LABELS, REPORT_TITLES, naturalMonth, naturalWeek, resolveReportKind, rollingWindow } from "./report-period.js";
 
 function linesOf(title, rows) {
   if (!rows.length) return [`## ${title}`, "", "- なし", ""];
@@ -50,12 +51,33 @@ export function weeklyReportContext(plan, options = {}) {
   }
   const statusDate = options.statusDate ?? plan?.meta?.dataDate ?? generationDate;
   if (!validDate(statusDate)) throw new Error("状態日は有効な日付で指定してください。");
-  const periodStart = options.periodStart ?? new Date(Date.parse(`${statusDate}T00:00:00Z`) - 6 * 86400000).toISOString().slice(0, 10);
-  const periodEnd = options.periodEnd ?? statusDate;
-  if (!validDate(periodStart)) throw new Error("報告期間の開始日は有効な日付で指定してください。");
-  if (!validDate(periodEnd)) throw new Error("報告期間の終了日は有効な日付で指定してください。");
-  if (periodStart > periodEnd) throw new Error("報告期間の終了日は開始日以降にしてください。");
-  return { generatedAt: new Date(generatedAt).toISOString(), timeZone, generationDate, statusDate, periodStart, periodEnd };
+  const periodKind = resolveReportKind(options);
+  const natural = periodKind === "week" ? naturalWeek(statusDate) : periodKind === "month" ? naturalMonth(statusDate) : null;
+  if (natural && (options.periodStart || options.periodEnd)) {
+    const start = options.periodStart ?? natural.start;
+    const end = options.periodEnd ?? natural.end;
+    if (start !== natural.start || end !== natural.end) {
+      throw new Error("自然週と自然月の期間は状態日から決まります。開始日と終了日を指定する場合は任意期間を選んでください。");
+    }
+  }
+  const period = natural
+    ? natural
+    : {
+        start: options.periodStart ?? rollingWindow(statusDate).start,
+        end: options.periodEnd ?? statusDate,
+      };
+  if (!validDate(period.start)) throw new Error("報告期間の開始日は有効な日付で指定してください。");
+  if (!validDate(period.end)) throw new Error("報告期間の終了日は有効な日付で指定してください。");
+  if (period.start > period.end) throw new Error("報告期間の終了日は開始日以降にしてください。");
+  return {
+    generatedAt: new Date(generatedAt).toISOString(),
+    timeZone,
+    generationDate,
+    statusDate,
+    periodKind,
+    periodStart: period.start,
+    periodEnd: period.end,
+  };
 }
 
 function mdCell(value) {
@@ -68,7 +90,7 @@ function mdText(value) {
 }
 
 export function buildWeeklyReport(plan, options = {}) {
-  const { generatedAt, timeZone, generationDate, statusDate, periodStart, periodEnd } = weeklyReportContext(plan, options);
+  const { generatedAt, timeZone, generationDate, statusDate, periodKind, periodStart, periodEnd } = weeklyReportContext(plan, options);
   const meta = plan?.meta || {};
   const tasks = plan?.wbs || [];
   const calendar = plan?.calendar || {};
@@ -136,12 +158,13 @@ export function buildWeeklyReport(plan, options = {}) {
   const raidTable = (plan?.raid || []).filter((item) => item.status === "open" || item.status === "mitigating")
     .map((item) => `| ${mdCell(item.id)} | ${mdCell(item.title)} | ${mdCell(item.impact)} | ${mdCell(item.owner)} | ${mdCell(item.response)} |`);
   return [
-    "# 週次報告",
+    `# ${REPORT_TITLES[periodKind]}`,
     "",
     `- プロジェクト: ${mdText(meta.projectName || "-")}`,
     `- 生成時刻: ${generatedAt}`,
     `- タイムゾーン: ${timeZone}`,
     `- 状態日: ${statusDate}`,
+    `- 報告の区切り: ${REPORT_KIND_LABELS[periodKind]}`,
     `- 報告期間: ${periodStart} から ${periodEnd}（両端を含む）`,
     `- プロジェクト計画期間: ${mdText(meta.planStart || "-")} から ${mdText(meta.planEnd || "-")}`,
     `- 責任者: ${mdText(meta.pm || "-")}`,
