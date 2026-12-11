@@ -2285,6 +2285,42 @@ h3 {
   font-size: 12px;
 }
 
+.report-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+  margin-bottom: 8px;
+}
+
+.report-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.report-kind.is-active {
+  background: var(--ink);
+  color: #fff;
+  border-color: var(--ink);
+}
+
+.report-points {
+  margin: 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: 6px;
+}
+
+.report-source {
+  margin: 16px 0;
+}
+
+.report-source summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+
 .weekly-fields {
   display: flex;
   flex-wrap: wrap;

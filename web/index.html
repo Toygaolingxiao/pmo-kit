@@ -16,6 +16,7 @@
           <button class="nav-link" data-view="tickets">課題</button>
           <button class="nav-link" data-view="raid">リスク・課題・意思決定</button>
           <button class="nav-link" data-view="masters">マスタ</button>
+          <button class="nav-link" data-view="reports">報告</button>
         </nav>
         <div class="top-actions">
           <label class="actor-field">操作者<input id="actorInput" list="actorOptions" placeholder="名前" autocomplete="off" /></label>
@@ -58,7 +59,7 @@
               <h2 id="overviewHeadline">読み込み中</h2>
             </div>
             <div class="view-actions">
-              <button class="button button-quiet" id="weeklyReportButton" type="button">週次報告</button>
+              <button class="button button-quiet" id="weeklyReportButton" type="button">報告を開く</button>
               <button class="button button-dark" data-view-target="wbs" type="button">WBSを開く</button>
             </div>
           </header>
@@ -119,6 +120,59 @@
               </div>
             </div>
           </section>
+        </section>
+
+        <section class="view-panel" data-panel="reports">
+          <header class="board-head">
+            <div>
+              <p class="kicker" id="reportKicker">報告</p>
+              <h2 id="reportTitle">週次報告</h2>
+              <p class="board-note" id="reportPeriodLabel"></p>
+            </div>
+          </header>
+          <div class="report-controls">
+            <div class="report-kinds" role="group" aria-label="報告の区切り">
+              <button class="button button-quiet report-kind is-active" type="button" data-report-kind="week">自然週</button>
+              <button class="button button-quiet report-kind" type="button" data-report-kind="month">自然月</button>
+              <button class="button button-quiet report-kind" type="button" data-report-kind="rolling">任意期間</button>
+            </div>
+            <label class="compact-field">状態日<input id="reportStatusDate" type="date" aria-describedby="weeklyError" /></label>
+            <label class="compact-field">開始<input id="reportPeriodStart" type="date" aria-describedby="weeklyError" /></label>
+            <label class="compact-field">終了<input id="reportPeriodEnd" type="date" aria-describedby="weeklyError" /></label>
+          </div>
+          <p id="weeklyError" role="alert"></p>
+          <p class="board-note">自然週は月曜から日曜、自然月は暦月です。図表は状態日の現在の計画で、期間中の変化は復元しません。</p>
+          <div class="metric-grid overview-metrics" id="reportMetrics"></div>
+          <div class="board-charts">
+            <section class="chart-panel">
+              <h3>計画と実績</h3>
+              <div id="reportProgress"></div>
+            </section>
+            <section class="chart-panel">
+              <h3>作業の内訳</h3>
+              <div id="reportStatus"></div>
+            </section>
+          </div>
+          <div class="board-charts">
+            <section class="chart-panel">
+              <h3>基線との終了日のずれ</h3>
+              <div id="reportSlip"></div>
+            </section>
+            <section class="chart-panel">
+              <h3>手を入れる事項</h3>
+              <div id="reportAttention"></div>
+            </section>
+          </div>
+          <details class="report-source">
+            <summary>報告本文</summary>
+            <pre id="weeklyPreview" class="weekly-preview"></pre>
+          </details>
+          <p class="weekly-note">表示中の本文だけをこのブラウザへ追加保存します。同じ ID は上書きせず、計画を変えても保存時の原文を返します。図表の再描画は新しい報告です。SHA-256 は破損の検出用で、作成者の認証ではありません。</p>
+          <ul id="weeklySnapshots" class="weekly-snapshots"></ul>
+          <div class="dialog-actions">
+            <button type="button" class="button" id="saveWeeklySnapshotButton">表示中の原文を保存</button>
+            <button type="button" class="button button-dark" id="downloadWeeklyButton">Markdown をダウンロード</button>
+          </div>
         </section>
 
         <section class="view-panel" data-panel="wbs">
@@ -398,21 +452,6 @@
           <label class="span-2">メモ<textarea id="decisionNote" rows="2"></textarea></label>
         </div>
         <div class="dialog-actions"><button type="button" class="button button-quiet" data-close-dialog="decisionDialog">キャンセル</button><button type="submit" class="button button-dark">保存</button></div>
-      </form>
-    </dialog>
-    <dialog id="weeklyDialog" class="task-dialog">
-      <form method="dialog">
-        <div class="dialog-heading"><div><p class="kicker">週次</p><h2>週次報告</h2></div><button type="button" class="icon-button" data-close-dialog="weeklyDialog" aria-label="閉じる">×</button></div>
-        <div class="weekly-fields">
-          <label for="weeklyStatusDate">状態日<input id="weeklyStatusDate" type="date" required aria-describedby="weeklyError" /></label>
-          <label for="weeklyPeriodStart">報告期間の開始日<input id="weeklyPeriodStart" type="date" required aria-describedby="weeklyError" /></label>
-          <label for="weeklyPeriodEnd">報告期間の終了日<input id="weeklyPeriodEnd" type="date" required aria-describedby="weeklyError" /></label>
-        </div>
-        <p id="weeklyError" role="alert"></p>
-        <pre id="weeklyPreview" class="weekly-preview"></pre>
-        <p class="weekly-note">表示中の本文だけをこのブラウザへ追加保存します。同じ ID は上書きせず、計画を変えても保存時の原文を返します。再計算は新しいスナップショットです。SHA-256 は破損の検出用で、作成者の認証ではありません。</p>
-        <ul id="weeklySnapshots" class="weekly-snapshots"></ul>
-        <div class="dialog-actions"><button type="button" class="button button-quiet" data-close-dialog="weeklyDialog">閉じる</button><button type="button" class="button" id="saveWeeklySnapshotButton">表示中の原文を保存</button><button type="button" class="button button-dark" id="downloadWeeklyButton">Markdown をダウンロード</button></div>
       </form>
     </dialog>
     <input id="excelFile" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden />

@@ -60,6 +60,7 @@ import {
   slipDays,
 } from "./js/schedule.js";
 import { buildWeeklyReport, weeklyReportContext } from "./js/weekly.js";
+import { REPORT_KIND_LABELS, REPORT_TITLES, baselineSlipCounts } from "./js/report-period.js";
 import { listWeeklySnapshots, readWeeklySnapshot, saveWeeklySnapshot, weeklyProjectId } from "./weekly-snapshot.js";
 import { exportPlanBuffer, importPlanBuffer } from "./js/excel-io.js";
 import { assertWbsOrder, duplicateWbsTask, insertWbsTask, moveWbsTask, nextSiblingId } from "./js/wbs-operations.js";
@@ -76,6 +77,7 @@ const state = {
   rangeStart: null,
   rangeDays: null,
   timelineScale: "day",
+  reportKind: "week",
   filter: "all",
   search: "",
   collapsed: new Set(),
@@ -1507,25 +1509,90 @@ function decideItem(id) {
 
 let weeklyDraft = null;
 
+function reportOptions() {
+  const kind = state.reportKind || "week";
+  const options = { statusDate: $("#reportStatusDate").value, periodKind: kind };
+  if (kind === "rolling") {
+    if ($("#reportPeriodStart").value) options.periodStart = $("#reportPeriodStart").value;
+    if ($("#reportPeriodEnd").value) options.periodEnd = $("#reportPeriodEnd").value;
+  }
+  return options;
+}
+
+function renderSlipChart(counts) {
+  if (!counts) return '<p class="board-empty">基線がないため、終了日のずれは出せません。</p>';
+  const parts = [
+    { label: "遅れ", count: counts.behind, color: "#e11d48" },
+    { label: "差なし", count: counts.same, color: "#64748b" },
+    { label: "前倒し", count: counts.ahead, color: "#0f766e" },
+    { label: "比較不能", count: counts.unknown, color: "#cbd5e1" },
+  ].filter((part) => part.count > 0);
+  const total = parts.reduce((sum, part) => sum + part.count, 0);
+  if (!total) return '<p class="board-empty">比較する作業がありません。</p>';
+  const bars = parts.map((part) => `<i style="--w:${(part.count / total) * 100}%;--bar:${part.color}" title="${escapeHtml(part.label)} ${part.count}"></i>`).join("");
+  const legend = parts.map((part) => `<li><i style="--bar:${part.color}"></i>${escapeHtml(part.label)} ${part.count}</li>`).join("");
+  return `<div class="stack" role="img" aria-label="基線比較 ${total}件">${bars}</div><ul class="stack-legend">${legend}</ul>`;
+}
+
+function renderReportAttention(plan, statusDate) {
+  const tasks = plan.wbs || [];
+  const calendar = plan.calendar || {};
+  const leaves = tasks.filter((task) => !hasChildTasks(tasks, task.id));
+  const delayed = leaves.filter((task, index) => isTaskDelayed(task, calculateTaskSummary(tasks, task, index), statusDate, calendar));
+  const overdueRaid = (plan.raid || []).filter((item) => isOverdue(item.dueDate, statusDate, item.status));
+  const openDecisions = (plan.decisions || []).filter((item) => item.status !== "decided");
+  const lines = [
+    ...delayed.slice(0, 6).map((task) => `遅延 ${task.id} ${task.name}`),
+    ...overdueRaid.slice(0, 4).map((item) => `期限超過 ${item.title}`),
+    ...openDecisions.slice(0, 4).map((item) => `未決 ${item.question}`),
+  ];
+  if (!lines.length) return '<p class="board-empty">遅延、期限超過、未決の意思決定はありません。</p>';
+  return `<ul class="report-points">${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}</ul>`;
+}
+
 function openWeeklyReport() {
-  const context = weeklyReportContext(state.plan);
-  $("#weeklyStatusDate").value = context.statusDate;
-  $("#weeklyPeriodStart").value = context.periodStart;
-  $("#weeklyPeriodEnd").value = context.periodEnd;
+  state.reportKind = "week";
+  $("#reportStatusDate").value = getStatusDate(state.plan);
+  $("#reportPeriodStart").value = "";
+  $("#reportPeriodEnd").value = "";
+  activateView("reports");
   updateWeeklyReport();
-  $("#weeklyDialog").showModal();
   refreshWeeklySnapshots();
 }
 
 function updateWeeklyReport() {
+  if (!state.plan) return;
   try {
-    const context = weeklyReportContext(state.plan, {
-      statusDate: $("#weeklyStatusDate").value,
-      periodStart: $("#weeklyPeriodStart").value,
-      periodEnd: $("#weeklyPeriodEnd").value,
-    });
+    if (!$("#reportStatusDate").value) $("#reportStatusDate").value = getStatusDate(state.plan);
+    const context = weeklyReportContext(state.plan, reportOptions());
     const markdown = buildWeeklyReport(state.plan, context);
     weeklyDraft = { markdown, context };
+    state.reportKind = context.periodKind;
+    $("#reportStatusDate").value = context.statusDate;
+    $("#reportPeriodStart").value = context.periodStart;
+    $("#reportPeriodEnd").value = context.periodEnd;
+    $("#reportPeriodStart").disabled = context.periodKind !== "rolling";
+    $("#reportPeriodEnd").disabled = context.periodKind !== "rolling";
+    $("#reportTitle").textContent = REPORT_TITLES[context.periodKind];
+    $("#reportPeriodLabel").textContent = `${REPORT_KIND_LABELS[context.periodKind]}：${context.periodStart} から ${context.periodEnd}`;
+    $$(".report-kind").forEach((button) => button.classList.toggle("is-active", button.dataset.reportKind === context.periodKind));
+    const tasks = state.plan.wbs || [];
+    const leaves = tasks.filter((task) => !hasChildTasks(tasks, task.id));
+    const health = projectHealth(tasks, context.statusDate, state.plan.calendar || {});
+    const overdueRaid = (state.plan.raid || []).filter((item) => isOverdue(item.dueDate, context.statusDate, item.status)).length;
+    const openDecisions = (state.plan.decisions || []).filter((item) => item.status !== "decided").length;
+    const slip = baselineSlipCounts(state.plan);
+    const cards = [
+      ["遅延", String(health.delayedCount ?? 0)],
+      ["期限超過", String(overdueRaid)],
+      ["未決", String(openDecisions)],
+      ["基線から遅れ", slip ? String(slip.behind) : "基線なし"],
+    ];
+    $("#reportMetrics").innerHTML = cards.map(([label, value]) => `<article class="metric"><span class="metric-label">${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></article>`).join("");
+    $("#reportProgress").innerHTML = renderProgressChart(health.plannedPct, health.actualPct, health.variancePct);
+    $("#reportStatus").innerHTML = renderStatusChart(leaves, state.plan.masters?.statuses || []);
+    $("#reportSlip").innerHTML = renderSlipChart(slip);
+    $("#reportAttention").innerHTML = renderReportAttention(state.plan, context.statusDate);
     $("#weeklyPreview").textContent = markdown;
     $("#weeklyError").textContent = "";
     $("#downloadWeeklyButton").disabled = false;
@@ -1605,7 +1672,8 @@ function downloadWeeklyReport() {
   const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
-  link.download = `${state.plan.meta.projectCode || "pmo"}-weekly.md`;
+  const kind = weeklyDraft?.context?.periodKind || "week";
+  link.download = `${state.plan.meta.projectCode || "pmo"}-${kind}.md`;
   link.click();
   URL.revokeObjectURL(link.href);
 }
@@ -1728,6 +1796,7 @@ function renderAll() {
   renderDecisionCards();
   renderHistoryList(state.plan.changeLog);
   updateHistoryButtons();
+  updateWeeklyReport();
 }
 
 function renderTickets() {
@@ -2198,16 +2267,25 @@ $("#decisionForm").addEventListener("submit", saveDecisionForm);
 $("#manualStatusForm").addEventListener("submit", saveManualStatus);
 $("#manualStatusForm").addEventListener("reset", () => { $("#manualStatusError").textContent = ""; });
 $("#weeklyReportButton").addEventListener("click", openWeeklyReport);
-$("#weeklyStatusDate").addEventListener("change", () => {
-  try {
-    const context = weeklyReportContext(state.plan, { statusDate: $("#weeklyStatusDate").value });
-    $("#weeklyPeriodStart").value = context.periodStart;
-    $("#weeklyPeriodEnd").value = context.periodEnd;
-  } catch {}
+document.querySelector(".report-kinds").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-report-kind]");
+  if (!button) return;
+  state.reportKind = button.dataset.reportKind;
+  if (state.reportKind === "rolling") {
+    $("#reportPeriodStart").value = "";
+    $("#reportPeriodEnd").value = "";
+  }
   updateWeeklyReport();
 });
-$("#weeklyPeriodStart").addEventListener("input", updateWeeklyReport);
-$("#weeklyPeriodEnd").addEventListener("input", updateWeeklyReport);
+$("#reportStatusDate").addEventListener("change", () => {
+  if (state.reportKind === "rolling") {
+    $("#reportPeriodStart").value = "";
+    $("#reportPeriodEnd").value = "";
+  }
+  updateWeeklyReport();
+});
+$("#reportPeriodStart").addEventListener("change", updateWeeklyReport);
+$("#reportPeriodEnd").addEventListener("change", updateWeeklyReport);
 $("#freezeBaselineButton").addEventListener("click", openBaselineDialog);
 $("#baselineForm").addEventListener("submit", freezeCurrentBaseline);
 $("#excelExportButton").addEventListener("click", exportExcelPlan);

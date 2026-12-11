@@ -37,6 +37,7 @@ const PUBLIC_FILES = new Set([
   "/web/js/masters.js",
   "/web/js/schedule.js",
   "/web/js/weekly.js",
+  "/web/js/report-period.js",
   "/web/js/excel-io.js",
   "/web/js/wbs-operations.js",
   "/web/js/timeline-scale.js",
