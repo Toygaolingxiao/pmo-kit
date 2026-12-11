@@ -395,7 +395,7 @@ function renderOverview() {
   if (derivedEl) derivedEl.textContent = governance.status === "UNKNOWN" ? "未判定" : governance.status;
   const reasonEl = $("#healthReason");
   if (reasonEl) {
-    reasonEl.textContent = `総合は方針・各次元の適用性、完全性、鮮度が未確認のため未判定。旧口径の進捗のみ: ${health.label}。${health.reason}`;
+    reasonEl.textContent = `総合は方針・各次元の適用性、完全性、鮮度が未確認のため未判定。旧口径の進捗のみ: ${health.label}。`;
   }
   const risksEl = $("#governanceRisks");
   if (risksEl) risksEl.textContent = governance.knownRisks.length
@@ -403,18 +403,24 @@ function renderOverview() {
     : "担当・玉持ち不明は現在の記録では検出されていません（網羅性は未確認）。";
   const headline = $("#overviewHeadline");
   if (headline) headline.textContent = overviewHeadline(lateCount, gap);
-  const sub = $("#overviewSub");
-  if (sub) {
-    const elapsedText = `計画消化 ${elapsedPct == null ? "-" : `${elapsedPct}%`}（休日を除く）`;
+  const metrics = $("#overviewMetrics");
+  if (metrics) {
     const baseline = latestBaseline(state.plan);
     const slipped = baseline
       ? leafTasks.filter((task) => {
         const frozen = baseline.tasks.find((row) => row.id === task.id);
         return frozen && slipDays(task.end, frozen.end) > 0;
       }).length
-      : 0;
-    const baselineText = baseline ? `基線 ${baseline.id} から遅れ ${slipped}` : "基線なし";
-    sub.textContent = `実績 ${progressPct == null ? "-" : `${progressPct}%`} · ${elapsedText} · 完了 ${doneCount} · 進行中 ${inProgressCount} · 遅延 ${lateCount} · ${baselineText}`;
+      : null;
+    const cards = [
+      ["実績", progressPct == null ? "-" : `${progressPct}%`],
+      ["計画消化", elapsedPct == null ? "-" : `${elapsedPct}%`, "休日を除く"],
+      ["完了", String(doneCount)],
+      ["進行中", String(inProgressCount)],
+      ["遅延", String(lateCount)],
+      ["基線から遅れ", slipped == null ? "基線なし" : String(slipped)],
+    ];
+    metrics.innerHTML = cards.map(([label, value, note]) => `<article class="metric"><span class="metric-label">${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong>${note ? `<span class="metric-note">${escapeHtml(note)}</span>` : ""}</article>`).join("");
   }
 
   const statuses = state.plan.masters?.statuses || [];
