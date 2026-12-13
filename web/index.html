@@ -17,29 +17,32 @@
       <symbol id="i-report" viewBox="0 0 16 16"><path d="M2.5 12.5 6 8.2l2.4 2.2L13.5 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     </svg>
     <div class="app-shell">
-      <aside class="sidebar">
+      <header class="topbar">
+        <button class="menu-toggle" id="menuToggle" type="button" aria-expanded="false" aria-controls="appNav">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 16 16"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <span class="visually-hidden">メニュー</span>
+        </button>
         <a class="brand" href="./index.html">
-          <svg class="icon brand-mark" aria-hidden="true"><use href="#i-mark"/></svg>
           <span class="brand-name">pmo-kit</span>
           <span class="version-tag" id="appVersion">Ver 2.0.0</span>
         </a>
-        <nav class="sidenav" aria-label="メインナビゲーション">
-          <button class="nav-link active" data-view="overview"><svg class="icon" aria-hidden="true"><use href="#i-overview"/></svg><span>プロジェクト概要</span></button>
-          <button class="nav-link" data-view="tickets"><svg class="icon" aria-hidden="true"><use href="#i-ticket"/></svg><span>課題</span></button>
-          <button class="nav-link" data-view="raid"><svg class="icon" aria-hidden="true"><use href="#i-decision"/></svg><span>リスク・課題・意思決定</span></button>
-          <button class="nav-link" data-view="wbs"><svg class="icon" aria-hidden="true"><use href="#i-wbs"/></svg><span>WBS</span></button>
-          <button class="nav-link" data-view="masters"><svg class="icon" aria-hidden="true"><use href="#i-masters"/></svg><span>マスタ</span></button>
-          <button class="nav-link" data-view="reports"><svg class="icon" aria-hidden="true"><use href="#i-report"/></svg><span>報告</span></button>
+        <nav class="viewnav" id="appNav" aria-label="メインナビゲーション">
+          <button class="nav-link active" data-view="overview" aria-label="プロジェクト概要">概要</button>
+          <button class="nav-link" data-view="wbs">WBS</button>
+          <button class="nav-link" data-view="tickets">課題</button>
+          <button class="nav-link" data-view="raid" aria-label="リスク・課題・意思決定">論点</button>
+          <button class="nav-link" data-view="reports">報告</button>
+          <button class="nav-link" data-view="masters">マスタ</button>
         </nav>
-        <div class="sidebar-foot">
+        <div class="top-actions">
           <label class="actor-field">操作者<input id="actorInput" list="actorOptions" placeholder="名前" autocomplete="off" /></label>
           <datalist id="actorOptions"></datalist>
-          <button class="button button-quiet" id="exportButton">計画データを出力</button>
-          <button class="button button-quiet" id="loadSampleButton" type="button">開発サンプルを読み込む</button>
-          <p class="product-by">A TAKAE PRODUCTION · <span id="productVersion">Ver 2.0.0</span></p>
+          <button class="button button-quiet" id="exportButton" aria-label="計画データを出力"><span class="label-full">計画データを出力</span><span class="label-short">出力</span></button>
+          <button class="button button-quiet" id="loadSampleButton" type="button" aria-label="開発サンプルを読み込む"><span class="label-full">開発サンプルを読み込む</span><span class="label-short">サンプル</span></button>
+          <span class="product-by">A TAKAE PRODUCTION</span>
+          <span class="visually-hidden" id="productVersion">Ver 2.0.0</span>
         </div>
-      </aside>
-      <div class="workspace">
+      </header>
       <main>
         <h1 class="visually-hidden">プロジェクト計画・進捗管理</h1>
         <section class="project-strip">
@@ -304,7 +307,6 @@
         </section>
 
       </main>
-      </div>
     </div>
     <div id="taskContextMenu" class="context-menu" hidden>
       <button data-action="addChild">子タスクを追加</button>
