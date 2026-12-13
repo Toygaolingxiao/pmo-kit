@@ -92,105 +92,105 @@ button {
 
 .app-shell {
   min-height: 100vh;
-  display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
 }
 
-.sidebar {
+.topbar {
   position: sticky;
   top: 0;
-  height: 100vh;
+  z-index: 40;
+  height: 48px;
   display: flex;
-  flex-direction: column;
-  gap: 20px;
-  padding: 20px 12px 16px;
+  align-items: center;
+  gap: 16px;
+  padding: 0 16px;
   background: var(--canvas);
-  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
 
-.workspace {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
+.menu-toggle {
+  display: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  place-items: center;
 }
 
 .brand {
   color: var(--ink);
   text-decoration: none;
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
-  padding: 0 8px;
+  flex: none;
   font-size: 15px;
 }
 
 .brand-mark {
   color: var(--ink);
+  align-self: center;
 }
 
 .brand-name {
   font-weight: 600;
 }
 
-.version-tag {
-  margin-left: auto;
+.version-tag,
+.product-by {
   color: var(--muted);
   font-size: 11px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
-.product-by {
-  margin: 4px 8px 0;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.4;
-}
-
-.sidenav {
+.viewnav {
   display: flex;
-  flex-direction: column;
+  align-items: stretch;
   gap: 2px;
+  min-width: 0;
+  height: 100%;
 }
 
 .nav-link {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 34px;
+  height: 100%;
   border: 0;
+  border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--ink-soft);
   padding: 0 10px;
-  border-radius: 6px;
+  border-radius: 0;
   font-size: 13px;
   font-weight: 400;
-  text-align: left;
   white-space: nowrap;
 }
 
 .nav-link:hover {
-  background: rgba(26, 31, 36, 0.04);
   color: var(--ink);
 }
 
 .nav-link.active {
-  background: var(--nav-active);
+  background: transparent;
   color: var(--ink);
-  font-weight: 500;
+  font-weight: 600;
+  border-bottom-color: var(--ink);
 }
 
-.sidebar-foot {
-  margin-top: auto;
+.top-actions {
+  margin-left: auto;
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
+  align-items: center;
   gap: 8px;
-  padding-top: 16px;
+  min-width: 0;
 }
 
-.sidebar-foot .button {
-  justify-content: center;
+.label-short {
+  display: none;
 }
 
 .save-state {
@@ -253,10 +253,9 @@ button {
    ========================================================================== */
 
 main {
-  max-width: 1560px;
   width: 100%;
-  margin: 0 auto;
-  padding: 0 32px 48px;
+  min-width: 0;
+  padding: 0 20px 40px;
   flex: 1;
 }
 
@@ -1900,17 +1899,18 @@ h3 {
 
 .actor-field {
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 4px;
-  margin: 0 8px 4px;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
   color: var(--muted);
   font-size: 12px;
+  white-space: nowrap;
 }
 
 .actor-field input {
-  width: 100%;
-  padding: 7px 8px;
+  width: 112px;
+  padding: 5px 8px;
   border: 1px solid var(--line-strong);
   border-radius: 4px;
   background: var(--surface);
@@ -2235,26 +2235,41 @@ h3 {
    Responsive & Accessibility
    ========================================================================== */
 
-@media (max-width: 820px) {
-  .app-shell { grid-template-columns: 1fr; }
-  .sidebar {
-    position: sticky;
-    top: 0;
-    z-index: 20;
+@media (max-width: 1080px) {
+  .menu-toggle { display: grid; }
+  .product-by { display: none; }
+  .label-full { display: none; }
+  .label-short { display: inline; }
+  .viewnav {
+    display: none;
+    position: absolute;
+    top: 48px;
+    left: 0;
+    right: 0;
+    z-index: 39;
     height: auto;
-    border-right: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 6px 8px 8px;
+    background: var(--surface);
     border-bottom: 1px solid var(--line);
-    padding: 12px;
-    background: var(--canvas);
   }
-  .sidenav {
-    flex-direction: row;
-    overflow-x: auto;
-    gap: 4px;
+  .viewnav.is-open { display: flex; }
+  .nav-link {
+    height: 36px;
+    border-bottom: 0;
+    border-radius: 4px;
   }
-  .nav-link { width: auto; }
-  .sidebar-foot { margin-top: 12px; }
+  .nav-link.active {
+    background: var(--nav-active);
+    border-bottom-color: transparent;
+  }
   main { padding: 0 16px 36px; }
+}
+
+@media (max-width: 820px) {
+  .project-strip > div { min-height: 0; padding: 8px 14px; }
   .project-strip, .overview-grid, .raid-grid, .ticket-layout, .master-grid,
   .board-charts, .board-lists, .manual-status-layout, .manual-status-form { grid-template-columns: 1fr; }
   .board-head { align-items: start; flex-direction: column; }

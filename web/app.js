@@ -311,8 +311,17 @@ function acceptPlan(raw) {
 // ==========================================
 // 4. ナビゲーション & ビュー切り替え
 // ==========================================
+function setViewMenu(open) {
+  const nav = $("#appNav");
+  const toggle = $("#menuToggle");
+  if (!nav || !toggle) return;
+  nav.classList.toggle("is-open", open);
+  toggle.setAttribute("aria-expanded", open ? "true" : "false");
+}
+
 function activateView(view) {
   closeAllMenus();
+  setViewMenu(false);
   $$(".nav-link").forEach((button) => button.classList.toggle("active", button.dataset.view === view));
   $$(".view-panel").forEach((panel) => panel.classList.toggle("active", panel.dataset.panel === view));
   if (view === "masters" && state.plan) renderMasterBoard(state.plan.masters);
@@ -2077,6 +2086,16 @@ $$(".nav-link").forEach((button) => button.addEventListener("click", () => {
   if (button.dataset.view === "wbs") setTimeout(renderWbs, 0);
 }));
 
+$("#menuToggle")?.addEventListener("click", () => {
+  const toggle = $("#menuToggle");
+  setViewMenu(toggle.getAttribute("aria-expanded") !== "true");
+});
+
+document.addEventListener("pointerdown", (event) => {
+  if (event.target.closest("#appNav") || event.target.closest("#menuToggle")) return;
+  setViewMenu(false);
+});
+
 document.addEventListener("click", (event) => {
   const button = event.target.closest("[data-view-target]");
   if (!button) return;
@@ -2401,7 +2420,10 @@ window.addEventListener("scroll", (e) => {
 
 // 3. ウィンドウリサイズ・フォーカス喪失（blur）時: 即座に閉じる
 window.addEventListener("blur", closeAllMenus);
-window.addEventListener("resize", closeAllMenus);
+window.addEventListener("resize", () => {
+  closeAllMenus();
+  setViewMenu(false);
+});
 
 // 4. マウスダウン（pointerdown）: メニュー外をクリックした瞬間に素早く閉じる
 document.addEventListener("pointerdown", (e) => {
@@ -2412,7 +2434,10 @@ document.addEventListener("pointerdown", (e) => {
 
 // 5. キーボード操作（Escape）/ Undo・Redo ショートカット
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closeAllMenus();
+  if (e.key === "Escape") {
+    closeAllMenus();
+    setViewMenu(false);
+  }
   if (!(e.ctrlKey || e.metaKey)) return;
   if (e.key.toLowerCase() === "z") {
     e.preventDefault();
